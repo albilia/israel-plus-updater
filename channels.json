@@ -42,7 +42,7 @@
         "channel11.il",
         "כאן11.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan11.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan11.png?v=2"
     },
     {
       "key": "keshet12",
@@ -65,7 +65,7 @@
         "ערוץ.12.שידור.חי.il",
         "channel12.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/keshet12.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/keshet12.png?v=2"
     },
     {
       "key": "reshet13",
@@ -88,7 +88,7 @@
         "רשת.il",
         "channel13.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/reshet13.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/reshet13.png?v=2"
     },
     {
       "key": "now14",
@@ -112,7 +112,7 @@
         "channel14.il",
         "ערוץ14.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/now14.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/now14.png?v=2"
     },
     {
       "key": "i24",
@@ -131,7 +131,7 @@
         "עברית.i24.il",
         "i24hebrew.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/i24.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/i24.png?v=2"
     },
     {
       "key": "ch24",
@@ -148,7 +148,7 @@
         "music24.il",
         "ערוץ24החדש.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/ch24.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/ch24.png?v=2"
     },
     {
       "key": "knesset",
@@ -168,7 +168,7 @@
         "knesset.il",
         "ערוץהכנסת.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/knesset.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/knesset.png?v=2"
     },
     {
       "key": "kan_edu",
@@ -189,7 +189,7 @@
         "channel23education.il",
         "ערוץ23חינוכית.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan_edu.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan_edu.png?v=2"
     },
     {
       "key": "makan33",
@@ -208,7 +208,7 @@
       "epg": [
         "מכאן.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/makan33.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/makan33.png?v=2"
     },
     {
       "key": "hidabroot",
@@ -226,7 +226,7 @@
         "ערוץ.הידברות.il",
         "ערוץהידברות.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hidabroot.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hidabroot.png?v=2"
     },
     {
       "key": "hala",
@@ -243,7 +243,7 @@
       "epg": [
         "HalaTV.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hala.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hala.png?v=2"
     },
     {
       "key": "bigbrother",
@@ -256,7 +256,7 @@
         "האח.הגדול.LIVE.il",
         "האחהגדול.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/bigbrother.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/bigbrother.png?v=2"
     },
     {
       "key": "skynews",
@@ -268,7 +268,7 @@
       "epg": [
         "SKYNEWS.il"
       ],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/skynews.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/skynews.png?v=2"
     },
     {
       "key": "yesdocu",
@@ -290,7 +290,7 @@
       ],
       "streams": [],
       "epg": [],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kabbalah.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kabbalah.png?v=2"
     },
     {
       "key": "shelanu",
@@ -300,7 +300,7 @@
       ],
       "streams": [],
       "epg": [],
-      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/shelanu.png"
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/shelanu.png?v=2"
     }
   ]
 }
