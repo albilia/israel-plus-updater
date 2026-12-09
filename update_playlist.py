@@ -109,8 +109,10 @@ def media_ok(url):
     return sst, sst in (200, 206) and len(sbody) > 0
 
 
-def evaluate(url):
-    """Return dict(url, height) for the best playable rendition, or dict(status) on failure."""
+def evaluate(url, max_height=None):
+    """Return dict(url, height) for the best playable rendition, or dict(status) on failure.
+
+    max_height limits the rendition (used for the split-screen versions)."""
     st, final, body = http(url)
     if st != 200 or not is_playlist(body):
         return {"ok": False, "status": st}
@@ -119,6 +121,10 @@ def evaluate(url):
     if not variants:  # already a media playlist
         sst, ok = media_ok(url)
         return {"ok": ok, "status": sst, "url": url, "height": 0}
+    if max_height:
+        variants = [v for v in variants if 0 < v["height"] <= max_height]
+        if not variants:
+            return {"ok": False, "status": st}
     # prefer exactly 1080p, then the highest resolution; higher bitrate wins ties
     variants.sort(key=lambda v: (v["height"] == 1080, v["height"], v["bw"]), reverse=True)
     for v in variants:
@@ -290,6 +296,7 @@ def update(text, cfg):
     used = set()
     epg_channels = []
     ordered = []
+    final_by_key = {}
 
     for ch in cfg["channels"]:
         pats = [re.compile(p) for p in ch["match"]]
@@ -344,6 +351,7 @@ def update(text, cfg):
             log(f"[{ch['key']}] ! EPG: no programmes in any source")
         entry.attrs["group-title"] = group
         ordered.append(entry)
+        final_by_key[ch["key"]] = (ch, entry)
 
     # Israeli channels that are not in channels.json: upgrade to FHD when possible
     for e in israel:
@@ -361,8 +369,41 @@ def update(text, cfg):
             epg_channels.append((tid, e.title, e.attrs.get("tvg-logo", ""), progs))
         ordered.append(e)
 
-    others = [e for e in entries if e.attrs.get("group-title") != group]
-    final = others[:insert_at] + ordered + others[insert_at:]
+    # Split-screen group: the same channels in a lighter rendition (e.g. 720p), because
+    # several FHD streams at once overload the network and the decoder of most devices.
+    mv = cfg.get("multiview") or {}
+    mv_group = mv.get("group")
+    mv_entries = []
+    if mv_group:
+        old_mv = {e.attrs.get("tvg-id"): e for e in entries if e.attrs.get("group-title") == mv_group}
+        for key in mv.get("channels", []):
+            if key not in final_by_key:
+                continue
+            ch, full = final_by_key[key]
+            name = f"{ch['name']} | {mv.get('suffix', 'מפוצל')}"
+            best = None
+            for u in [*ch.get("streams", []), full.url]:
+                r = evaluate(u, max_height=mv.get("max_height", 720))
+                if r["ok"]:
+                    best = r
+                    break
+            if best:
+                url = best["url"]
+                log(f"[split] {key}: {best['height']}p {url}")
+            elif full.attrs.get("tvg-id") in old_mv:
+                url = old_mv[full.attrs["tvg-id"]].url
+                log(f"[split] {key}: ! not reachable, keeping previous URL")
+            else:
+                log(f"[split] {key}: ! no light rendition found, skipped")
+                continue
+            e = Entry(f'#EXTINF:-1 tvg-name="{name}" group-title="{mv_group}",{name}', [], url)
+            e.attrs = {"tvg-name": name, "tvg-id": full.attrs.get("tvg-id", ""),
+                       "tvg-logo": full.attrs.get("tvg-logo", ""), "group-title": mv_group}
+            e._orig = None  # always render from attrs
+            mv_entries.append(e)
+
+    others = [e for e in entries if e.attrs.get("group-title") not in (group, mv_group)]
+    final = others[:insert_at] + ordered + mv_entries + others[insert_at:]
 
     if len(final) < len(entries) * 0.9:
         raise SystemExit(f"Refusing to write: {len(final)} entries vs {len(entries)} before")

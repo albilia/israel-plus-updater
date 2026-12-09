@@ -8,6 +8,17 @@
     "https://iptv-epg.org/files/epg-il.xml.gz"
   ],
   "iptv_org_url": "https://iptv-org.github.io/iptv/countries/il.m3u",
+  "multiview": {
+    "group": "מסך מפוצל 🔲 | ישראל",
+    "suffix": "מפוצל",
+    "max_height": 720,
+    "channels": [
+      "i24",
+      "kan11",
+      "reshet13",
+      "keshet12"
+    ]
+  },
   "channels": [
     {
       "key": "kan11",
@@ -30,7 +41,8 @@
         "ערוץ.11.כאן.שידור.חי.il",
         "channel11.il",
         "כאן11.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan11.png"
     },
     {
       "key": "keshet12",
@@ -99,7 +111,8 @@
         "ערוץ.14.שידור.חי.il",
         "channel14.il",
         "ערוץ14.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/now14.png"
     },
     {
       "key": "i24",
@@ -117,7 +130,8 @@
       "epg": [
         "עברית.i24.il",
         "i24hebrew.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/i24.png"
     },
     {
       "key": "ch24",
@@ -133,7 +147,8 @@
         "מוסיקה.24.il",
         "music24.il",
         "ערוץ24החדש.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/ch24.png"
     },
     {
       "key": "knesset",
@@ -152,7 +167,8 @@
         "ערוץ.הכנסת.il",
         "knesset.il",
         "ערוץהכנסת.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/knesset.png"
     },
     {
       "key": "kan_edu",
@@ -191,7 +207,8 @@
       ],
       "epg": [
         "מכאן.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/makan33.png"
     },
     {
       "key": "hidabroot",
@@ -208,7 +225,8 @@
       "epg": [
         "ערוץ.הידברות.il",
         "ערוץהידברות.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hidabroot.png"
     },
     {
       "key": "hala",
@@ -237,7 +255,8 @@
       "epg": [
         "האח.הגדול.LIVE.il",
         "האחהגדול.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/bigbrother.png"
     },
     {
       "key": "skynews",
@@ -248,7 +267,8 @@
       "streams": [],
       "epg": [
         "SKYNEWS.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/skynews.png"
     },
     {
       "key": "yesdocu",
@@ -261,6 +281,26 @@
         "yesדוקו.il",
         "דוק.il"
       ]
+    },
+    {
+      "key": "kabbalah",
+      "name": "קבלה לעם",
+      "match": [
+        "^קבלה לעם"
+      ],
+      "streams": [],
+      "epg": [],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kabbalah.png"
+    },
+    {
+      "key": "shelanu",
+      "name": "שלנו",
+      "match": [
+        "^שלנו"
+      ],
+      "streams": [],
+      "epg": [],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/shelanu.png"
     }
   ]
 }
