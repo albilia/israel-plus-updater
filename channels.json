@@ -19,6 +19,7 @@
         "^ערוץ 11"
       ],
       "streams": [
+        "https://r.il.cdn-redge.media/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8",
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8"
       ],
       "iptv_org": [
@@ -51,7 +52,8 @@
         "קשת.il",
         "ערוץ.12.שידור.חי.il",
         "channel12.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/keshet12.png"
     },
     {
       "key": "reshet13",
@@ -73,7 +75,8 @@
       "epg": [
         "רשת.il",
         "channel13.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/reshet13.png"
     },
     {
       "key": "now14",
@@ -158,6 +161,7 @@
         "חינוכית"
       ],
       "streams": [
+        "https://r.il.cdn-redge.media/livehls/oil/kancdn-live/live/kan_edu/live.livx/playlist.m3u8",
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan_edu/live.livx/playlist.m3u8"
       ],
       "iptv_org": [
@@ -168,7 +172,8 @@
         "kaneducation.il",
         "channel23education.il",
         "ערוץ23חינוכית.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/kan_edu.png"
     },
     {
       "key": "makan33",
@@ -178,6 +183,7 @@
         "^מכאן"
       ],
       "streams": [
+        "https://r.il.cdn-redge.media/livehls/oil/kancdn-live/live/makan/live.livx/playlist.m3u8",
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/makan/live.livx/playlist.m3u8"
       ],
       "iptv_org": [
@@ -218,7 +224,8 @@
       ],
       "epg": [
         "HalaTV.il"
-      ]
+      ],
+      "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/hala.png"
     },
     {
       "key": "bigbrother",

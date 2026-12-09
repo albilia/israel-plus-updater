@@ -331,6 +331,8 @@ def update(text, cfg):
             log(f"[{ch['key']}] ! nothing reachable from here, keeping current URL")
             problems.append(ch)
 
+        if ch.get("logo"):
+            entry.attrs["tvg-logo"] = ch["logo"]
         # Our own fixed EPG id, so the playlist never changes when an EPG source does.
         sid = f"{ch['key']}.il"
         entry.attrs["tvg-id"] = sid
