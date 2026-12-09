@@ -1,0 +1,29 @@
+name: עדכון רשימת ערוצים
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"   # every 3 hours
+  workflow_dispatch:         # "Run workflow" button for a manual run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-playlist
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Update playlist in Dropbox
+        env:
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          DROPBOX_PATH: ${{ vars.DROPBOX_PATH }}
+          # optional: an Israeli proxy, only if the streams turn out to be geo-blocked from GitHub
+          HTTPS_PROXY: ${{ secrets.HTTPS_PROXY }}
+        run: python3 update_playlist.py --dropbox
