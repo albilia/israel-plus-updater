@@ -1,8 +1,11 @@
 {
   "group": "עידן פלוס 📺 | ישראל",
   "dropbox_path": "/israel plus.m3u",
-  "epg_urls": [
-    "https://epgshare01.online/epgshare01/epg_ripper_IL1.xml.gz"
+  "epg_public_url": "https://raw.githubusercontent.com/albilia/israel-plus-updater/epg/epg.xml.gz",
+  "epg_sources": [
+    "https://epgshare01.online/epgshare01/epg_ripper_IL1.xml.gz",
+    "https://www.open-epg.com/files/israel.xml.gz",
+    "https://iptv-epg.org/files/epg-il.xml.gz"
   ],
   "iptv_org_url": "https://iptv-org.github.io/iptv/countries/il.m3u",
   "channels": [
@@ -10,120 +13,247 @@
       "key": "kan11",
       "name": "כאן 11",
       "priority": true,
-      "match": ["(?i)^kan ?11", "^כאן ?11", "^ערוץ 11"],
+      "match": [
+        "(?i)^kan ?11",
+        "^כאן ?11",
+        "^ערוץ 11"
+      ],
       "streams": [
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan11/live.livx/playlist.m3u8"
       ],
-      "iptv_org": ["Kan11.il"],
-      "epg": ["כאן.11.il", "ערוץ.11.כאן.שידור.חי.il"]
+      "iptv_org": [
+        "Kan11.il"
+      ],
+      "epg": [
+        "כאן.11.il",
+        "ערוץ.11.כאן.שידור.חי.il",
+        "channel11.il",
+        "כאן11.il"
+      ]
     },
     {
       "key": "keshet12",
       "name": "קשת 12",
       "priority": true,
-      "match": ["^קשת ?12", "(?i)^keshet", "^ערוץ 12"],
+      "match": [
+        "^קשת ?12",
+        "(?i)^keshet",
+        "^ערוץ 12"
+      ],
       "streams": [
         "https://r.il.cdn-redge.media/livehls/oil/freetv/live/keshet_12/live.livx/playlist.m3u8",
         "https://d1zqtf09wb8nt5.cloudfront.net/livehls/oil/freetv/live/keshet_12/live.livx/playlist.m3u8"
       ],
-      "iptv_org": ["Keshet12.il"],
-      "epg": ["קשת.il", "ערוץ.12.שידור.חי.il"]
+      "iptv_org": [
+        "Keshet12.il"
+      ],
+      "epg": [
+        "קשת.il",
+        "ערוץ.12.שידור.חי.il",
+        "channel12.il"
+      ]
     },
     {
       "key": "reshet13",
       "name": "רשת 13",
       "priority": true,
-      "match": ["(?i)^reshet ?13", "^רשת ?13", "^ערוץ 13"],
+      "match": [
+        "(?i)^reshet ?13",
+        "^רשת ?13",
+        "^ערוץ 13"
+      ],
       "streams": [
         "https://r.il.cdn-redge.media/livehls/oil/freetv/live/reshet_13/live.livx/playlist.m3u8",
         "https://d1zqtf09wb8nt5.cloudfront.net/livehls/oil/freetv/live/reshet_13/live.livx/playlist.m3u8",
         "https://d2xg1g9o5vns8m.cloudfront.net/out/v1/0855d703f7d5436fae6a9c7ce8ca5075/index.m3u8"
       ],
-      "iptv_org": ["Channel13.il"],
-      "epg": ["רשת.il"]
+      "iptv_org": [
+        "Channel13.il"
+      ],
+      "epg": [
+        "רשת.il",
+        "channel13.il"
+      ]
     },
     {
       "key": "now14",
       "name": "ערוץ 14",
       "priority": true,
-      "match": ["^ערוץ 14", "(?i)^now ?14", "(?i)^channel ?14"],
+      "match": [
+        "^ערוץ 14",
+        "(?i)^now ?14",
+        "(?i)^channel ?14"
+      ],
       "streams": [
         "https://r.il.cdn-redge.media/livehls/oil/freetv/live/ch14/live.livx/playlist.m3u8",
         "https://r.il.cdn-redge.media/livehls/oil/ch14/live/ch14/live.livx/playlist.m3u8"
       ],
-      "iptv_org": ["Now14.il"],
-      "epg": ["ערוץ.14.HD.il", "ערוץ.14.שידור.חי.il"]
+      "iptv_org": [
+        "Now14.il"
+      ],
+      "epg": [
+        "ערוץ.14.HD.il",
+        "ערוץ.14.שידור.חי.il",
+        "channel14.il",
+        "ערוץ14.il"
+      ]
     },
     {
       "key": "i24",
       "name": "i24NEWS ערוץ 15",
       "priority": true,
-      "match": ["(?i)^i24"],
+      "match": [
+        "(?i)^i24"
+      ],
       "streams": [
         "https://i24newshebrew-cdn.encoders.immergo.tv/master.m3u8"
       ],
-      "iptv_org": ["i24NEWSHebrew.il"],
-      "epg": ["עברית.i24.il"]
+      "iptv_org": [
+        "i24NEWSHebrew.il"
+      ],
+      "epg": [
+        "עברית.i24.il",
+        "i24hebrew.il"
+      ]
     },
     {
       "key": "ch24",
       "name": "ערוץ 24",
-      "match": ["^ערוץ 24"],
+      "match": [
+        "^ערוץ 24"
+      ],
       "streams": [
         "https://r.il.cdn-redge.media/livehls/oil/freetv/live/music24/live.livx/playlist.m3u8"
       ],
-      "epg": ["ערוץ.24.בשידור.חי.il", "מוסיקה.24.il"]
+      "epg": [
+        "ערוץ.24.בשידור.חי.il",
+        "מוסיקה.24.il",
+        "music24.il",
+        "ערוץ24החדש.il"
+      ]
     },
     {
       "key": "knesset",
       "name": "ערוץ הכנסת",
-      "match": ["^ערוץ הכנסת"],
+      "match": [
+        "^ערוץ הכנסת"
+      ],
       "streams": [
         "https://r.il.cdn-redge.media/livehls/oil/freetv/live/kneset/live.livx/playlist.m3u8",
         "https://kneset.gostreaming.tv/p2-kneset/_definst_/myStream/chunklist.m3u8"
       ],
-      "iptv_org": ["KnessetChannel.il"],
-      "epg": ["ערוץ.הכנסת.il"]
+      "iptv_org": [
+        "KnessetChannel.il"
+      ],
+      "epg": [
+        "ערוץ.הכנסת.il",
+        "knesset.il",
+        "ערוץהכנסת.il"
+      ]
     },
     {
       "key": "kan_edu",
       "name": "כאן חינוכית 23",
-      "match": ["חינוכית"],
+      "match": [
+        "חינוכית"
+      ],
       "streams": [
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/kan_edu/live.livx/playlist.m3u8"
       ],
-      "iptv_org": ["KanEducational.il"],
-      "epg": ["כאן.חינוכית.il"]
+      "iptv_org": [
+        "KanEducational.il"
+      ],
+      "epg": [
+        "כאן.חינוכית.il",
+        "kaneducation.il",
+        "channel23education.il",
+        "ערוץ23חינוכית.il"
+      ]
     },
     {
       "key": "makan33",
       "name": "מכאן 33",
-      "match": ["^ערוץ 33", "^מכאן"],
+      "match": [
+        "^ערוץ 33",
+        "^מכאן"
+      ],
       "streams": [
         "https://kancdn.medonecdn.net/livehls/oil/kancdn-live/live/makan/live.livx/playlist.m3u8"
       ],
-      "iptv_org": ["Makan33.il"],
-      "epg": ["מכאן.il"]
+      "iptv_org": [
+        "Makan33.il"
+      ],
+      "epg": [
+        "מכאן.il"
+      ]
     },
     {
       "key": "hidabroot",
       "name": "הידברות",
-      "match": ["^הידברות"],
+      "match": [
+        "^הידברות"
+      ],
       "streams": [
         "https://cdn.cybercdn.live/HidabrootIL/Live97/playlist.m3u8"
       ],
-      "iptv_org": ["Hidabroot.il"],
-      "epg": ["ערוץ.הידברות.il"]
+      "iptv_org": [
+        "Hidabroot.il"
+      ],
+      "epg": [
+        "ערוץ.הידברות.il",
+        "ערוץהידברות.il"
+      ]
     },
     {
       "key": "hala",
       "name": "Hala TV",
-      "match": ["(?i)^hala"],
+      "match": [
+        "(?i)^hala"
+      ],
       "streams": [
         "https://stream.panet.com/edge/halaTV/playlist.m3u8"
       ],
-      "iptv_org": ["HalaTV.il"],
-      "epg": []
+      "iptv_org": [
+        "HalaTV.il"
+      ],
+      "epg": [
+        "HalaTV.il"
+      ]
+    },
+    {
+      "key": "bigbrother",
+      "name": "האח הגדול",
+      "match": [
+        "^האח הגדול"
+      ],
+      "streams": [],
+      "epg": [
+        "האח.הגדול.LIVE.il",
+        "האחהגדול.il"
+      ]
+    },
+    {
+      "key": "skynews",
+      "name": "Sky News",
+      "match": [
+        "(?i)^sky news"
+      ],
+      "streams": [],
+      "epg": [
+        "SKYNEWS.il"
+      ]
+    },
+    {
+      "key": "yesdocu",
+      "name": "יס דוקו",
+      "match": [
+        "^יס דוקו"
+      ],
+      "streams": [],
+      "epg": [
+        "yesדוקו.il",
+        "דוק.il"
+      ]
     }
   ]
 }

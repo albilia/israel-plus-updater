@@ -6,7 +6,9 @@ For every Israeli channel the script:
     iptv-org list, and keeps the first one that really plays in 1080p
     (falling back to the highest resolution that works);
   * points the entry at the 1080p rendition of the stream;
-  * sets tvg-id to an EPG id that has programmes right now;
+  * gives it a fixed tvg-id of our own and builds a small XMLTV file for
+    the Israeli channels from several EPG sources (first source with data
+    wins), published at one fixed URL named in the playlist header;
   * if no candidate can be reached at all (for example the runner is
     geo-blocked), leaves the entry exactly as it was.
 
@@ -196,28 +198,60 @@ def set_header_epg(header, epg_urls):
 # ----------------------------------------------------------------------- EPG
 
 def load_epg(urls):
-    """Return {channel_id: number of programmes that have not ended yet}."""
-    now = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%d%H%M%S")
-    counts = {}
+    """Return one {channel_id: [programme elements]} per source, in source order.
+
+    Only programmes that ended less than 6 hours ago or later are kept.
+    """
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).strftime("%Y%m%d%H%M%S")
+    sources = []
     for u in urls:
-        st, _, body = http(u, timeout=60)
+        st, _, body = http(u, timeout=90)
         if st != 200:
             log(f"  ! EPG {u} -> HTTP {st}")
             continue
-        if body[:2] == b"\x1f\x8b":
-            body = gzip.decompress(body)
-        n = 0
-        for _, el in ET.iterparse(io.BytesIO(body), events=("end",)):
-            if el.tag == "channel":
-                counts.setdefault(el.get("id"), 0)
-            elif el.tag == "programme":
-                if (el.get("stop") or "")[:14] >= now:
-                    cid = el.get("channel")
-                    counts[cid] = counts.get(cid, 0) + 1
-                    n += 1
-                el.clear()
-        log(f"  EPG {u}: {n} upcoming programmes")
-    return counts
+        try:
+            if body[:2] == b"\x1f\x8b":
+                body = gzip.decompress(body)
+            progs = {}
+            for _, el in ET.iterparse(io.BytesIO(body), events=("end",)):
+                if el.tag == "programme":
+                    if (el.get("stop") or "")[:14] >= since:
+                        progs.setdefault(el.get("channel"), []).append(el)
+                    # keep the element (it is stored or dropped), only detach heavy parents
+                elif el.tag == "channel":
+                    el.clear()
+        except Exception as e:  # broken / partial file: skip this source
+            log(f"  ! EPG {u} unreadable: {e}")
+            continue
+        n = sum(len(v) for v in progs.values())
+        log(f"  EPG {u}: {len(progs)} channels, {n} programmes")
+        sources.append((u, progs))
+    return sources
+
+
+def pick_epg(sources, candidates):
+    """First source (in priority order) that has programmes for one of the candidate ids."""
+    for url, progs in sources:
+        for cid in candidates:
+            if progs.get(cid):
+                return url, cid, progs[cid]
+    return None, None, []
+
+
+def build_epg(channels):
+    """channels: list of (id, name, logo, [programme elements]) -> gzipped XMLTV bytes."""
+    tv = ET.Element("tv", {"generator-info-name": "israel-plus-updater"})
+    for cid, name, logo, _ in channels:
+        ch = ET.SubElement(tv, "channel", {"id": cid})
+        ET.SubElement(ch, "display-name", {"lang": "he"}).text = name
+        if logo:
+            ET.SubElement(ch, "icon", {"src": logo})
+    for cid, _, _, progs in channels:
+        for p in sorted(progs, key=lambda e: e.get("start") or ""):
+            p.set("channel", cid)
+            tv.append(p)
+    xml = ET.tostring(tv, encoding="utf-8", xml_declaration=True)
+    return gzip.compress(xml, mtime=0)
 
 
 # -------------------------------------------------------------- iptv-org list
@@ -244,7 +278,7 @@ def update(text, cfg):
     log(f"Playlist: {len(entries)} entries")
 
     log("Loading EPG ...")
-    epg = load_epg(cfg["epg_urls"])
+    epg = load_epg(cfg["epg_sources"])
     log("Loading iptv-org ...")
     iptv = load_iptv_org(cfg["iptv_org_url"])
 
@@ -254,6 +288,7 @@ def update(text, cfg):
 
     problems, verified = [], 0
     used = set()
+    epg_channels = []
     ordered = []
 
     for ch in cfg["channels"]:
@@ -296,10 +331,15 @@ def update(text, cfg):
             log(f"[{ch['key']}] ! nothing reachable from here, keeping current URL")
             problems.append(ch)
 
-        for eid in ch.get("epg", []):
-            if epg.get(eid):
-                entry.attrs["tvg-id"] = eid
-                break
+        # Our own fixed EPG id, so the playlist never changes when an EPG source does.
+        sid = f"{ch['key']}.il"
+        entry.attrs["tvg-id"] = sid
+        src, cid, progs = pick_epg(epg, ch.get("epg", []))
+        if progs:
+            epg_channels.append((sid, ch["name"], entry.attrs.get("tvg-logo", ""), progs))
+            log(f"[{ch['key']}] EPG: {len(progs)} programmes from {cid} ({src})")
+        else:
+            log(f"[{ch['key']}] ! EPG: no programmes in any source")
         entry.attrs["group-title"] = group
         ordered.append(entry)
 
@@ -313,6 +353,10 @@ def update(text, cfg):
             e.url = r["url"]
         elif not r["ok"]:
             log(f"[other] {e.title}: not playable (HTTP {r['status']}), left as is")
+        tid = e.attrs.get("tvg-id", "")
+        src, cid, progs = pick_epg(epg, [tid]) if tid else (None, None, [])
+        if progs:
+            epg_channels.append((tid, e.title, e.attrs.get("tvg-logo", ""), progs))
         ordered.append(e)
 
     others = [e for e in entries if e.attrs.get("group-title") != group]
@@ -321,13 +365,14 @@ def update(text, cfg):
     if len(final) < len(entries) * 0.9:
         raise SystemExit(f"Refusing to write: {len(final)} entries vs {len(entries)} before")
 
-    header = set_header_epg(header, cfg["epg_urls"])
+    header = set_header_epg(header, [cfg["epg_public_url"]])
     out = header + "\n" + "\n".join(e.render() for e in final) + "\n"
 
     # Fail loudly only when a main channel is down and its own URL is really gone (not geo-blocked).
     hard_fail = [ch["key"] for ch in problems if ch.get("priority")
                  and verified > 0]  # other channels worked, so this one is truly broken
-    return out, hard_fail
+    epg_bytes = build_epg(epg_channels) if epg_channels else None
+    return out, hard_fail, epg_bytes
 
 
 # ------------------------------------------------------------------- Dropbox
@@ -376,6 +421,7 @@ def main():
     ap.add_argument("--in", dest="inp")
     ap.add_argument("--out")
     ap.add_argument("--dropbox", action="store_true")
+    ap.add_argument("--epg-out", help="where to write the generated epg.xml.gz")
     ap.add_argument("--config", default=os.path.join(HERE, "channels.json"))
     args = ap.parse_args()
 
@@ -390,7 +436,15 @@ def main():
         with open(args.inp, encoding="utf-8-sig") as f:
             old = f.read()
 
-    new, hard_fail = update(old, cfg)
+    new, hard_fail, epg_bytes = update(old, cfg)
+
+    if epg_bytes and args.epg_out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.epg_out)), exist_ok=True)
+        with open(args.epg_out, "wb") as f:
+            f.write(epg_bytes)
+        log(f"EPG written: {args.epg_out} ({len(epg_bytes)//1024} KB)")
+    elif not epg_bytes:
+        log("! No EPG data from any source - the published EPG is left as it was")
 
     if new.strip() == old.replace("\r\n", "\n").strip():
         log("No changes.")

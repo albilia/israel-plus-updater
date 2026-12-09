@@ -6,7 +6,7 @@ on:
   workflow_dispatch:         # "Run workflow" button for a manual run
 
 permissions:
-  contents: read
+  contents: write            # to publish the EPG on the "epg" branch
 
 concurrency:
   group: update-playlist
@@ -18,7 +18,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - name: Update playlist in Dropbox
+
+      - name: Update playlist in Dropbox and build EPG
         env:
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
@@ -26,4 +27,20 @@ jobs:
           DROPBOX_PATH: ${{ vars.DROPBOX_PATH }}
           # optional: an Israeli proxy, only if the streams turn out to be geo-blocked from GitHub
           HTTPS_PROXY: ${{ secrets.HTTPS_PROXY }}
-        run: python3 update_playlist.py --dropbox
+        run: python3 update_playlist.py --dropbox --epg-out out/epg.xml.gz
+
+      # Publish the EPG at a fixed address:
+      # https://raw.githubusercontent.com/<owner>/<repo>/epg/epg.xml.gz
+      # The branch is replaced on every run, so it never grows.
+      - name: Publish EPG
+        if: ${{ !cancelled() && hashFiles('out/epg.xml.gz') != '' }}
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd out
+          git init -q -b epg
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add epg.xml.gz
+          git commit -q -m "EPG $(date -u '+%Y-%m-%d %H:%M') UTC"
+          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" epg
