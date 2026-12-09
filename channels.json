@@ -11,13 +11,13 @@
   "multiview": {
     "group": "מסך מפוצל 🔲 | ישראל",
     "suffix": "מפוצל",
-    "max_height": 720,
     "channels": [
       "i24",
       "kan11",
       "reshet13",
       "keshet12"
-    ]
+    ],
+    "target_height": 540
   },
   "channels": [
     {

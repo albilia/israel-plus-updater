@@ -109,10 +109,12 @@ def media_ok(url):
     return sst, sst in (200, 206) and len(sbody) > 0
 
 
-def evaluate(url, max_height=None):
+def evaluate(url, target_height=None):
     """Return dict(url, height) for the best playable rendition, or dict(status) on failure.
 
-    max_height limits the rendition (used for the split-screen versions)."""
+    Without target_height: prefer 1080p, else the highest resolution.
+    With target_height (split screen): the smallest rendition that is at least that tall,
+    so each window gets exactly the pixels it shows and nothing more."""
     st, final, body = http(url)
     if st != 200 or not is_playlist(body):
         return {"ok": False, "status": st}
@@ -121,12 +123,15 @@ def evaluate(url, max_height=None):
     if not variants:  # already a media playlist
         sst, ok = media_ok(url)
         return {"ok": ok, "status": sst, "url": url, "height": 0}
-    if max_height:
-        variants = [v for v in variants if 0 < v["height"] <= max_height]
-        if not variants:
-            return {"ok": False, "status": st}
-    # prefer exactly 1080p, then the highest resolution; higher bitrate wins ties
-    variants.sort(key=lambda v: (v["height"] == 1080, v["height"], v["bw"]), reverse=True)
+    if target_height:
+        above = sorted((v for v in variants if v["height"] >= target_height),
+                       key=lambda v: (v["height"], -v["bw"]))
+        below = sorted((v for v in variants if v["height"] < target_height),
+                       key=lambda v: (-v["height"], -v["bw"]))
+        variants = above + below
+    else:
+        # prefer exactly 1080p, then the highest resolution; higher bitrate wins ties
+        variants.sort(key=lambda v: (v["height"] == 1080, v["height"], v["bw"]), reverse=True)
     for v in variants:
         # Pin the rendition only when its URL is stable: resolved against the entry URL
         # (not the CDN edge node we were redirected to), same host, no session token.
@@ -383,7 +388,7 @@ def update(text, cfg):
             name = f"{ch['name']} | {mv.get('suffix', 'מפוצל')}"
             best = None
             for u in [*ch.get("streams", []), full.url]:
-                r = evaluate(u, max_height=mv.get("max_height", 720))
+                r = evaluate(u, target_height=mv.get("target_height", 540))
                 if r["ok"]:
                     best = r
                     break
