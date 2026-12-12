@@ -160,6 +160,7 @@ async function playlist(req, env, ctx, token) {
     lines.push(`${origin}/c/${token}/${e.id}`);
   }
   ctx.waitUntil(logEvent(env, req, v, "playlist"));
+  warmLists(base, ctx);
   return new Response(lines.join("\n") + "\n", {
     headers: { "content-type": "audio/x-mpegurl; charset=utf-8", "cache-control": "no-store" },
   });
@@ -175,7 +176,10 @@ async function channel(req, env, ctx, token, id) {
   const subs = !over;
   // Start reading the channel's segment list now, so the subtitle track the player asks
   // for next is answered at once.
-  if (subs) ctx.waitUntil(mediaUrl(e).then(u => u && cachedText(u, LIST_TTL)).catch(() => {}));
+  if (subs) {
+    ctx.waitUntil(mediaUrl(e).then(u => u && cachedText(u, LIST_TTL)).catch(() => {}));
+    warmLists(base, ctx);
+  }
   const origin = new URL(req.url).origin;
   const media = `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="msg",NAME="הודעות",LANGUAGE="he",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES,URI="${origin}/s/${token}/${id}.m3u8"`;
   if (e.kind === "media") {
@@ -307,20 +311,81 @@ function emptySubs(origin) {
     { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } });
 }
 
+// A channel list read a little while ago, moved forward by the segments that have appeared
+// since (rounded down, so it is never ahead of the video). Only for lists whose segments all
+// have the same length and no breaks, and only when no message on screen falls inside it:
+// a message needs the real video segment addresses, so those requests read a fresh list.
+function moveForward(text, fetchedAtMs, origin, rows, token) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const head = [];
+  let seq = 0, pdt = null, extinf = null, d = null, n = 0, seenSeg = false;
+  for (const l of lines) {
+    if (l.startsWith("#EXT-X-ENDLIST") || l === "#EXT-X-DISCONTINUITY" || l.startsWith("#EXT-X-GAP")) return null;
+    if (l.startsWith("#EXT-X-MEDIA-SEQUENCE:")) seq = Number(l.slice(22)) || 0;
+    else if (l.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) { if (pdt === null && !seenSeg) pdt = Date.parse(l.slice(25)) / 1000; }
+    else if (l.startsWith("#EXTINF:")) {
+      const v = parseFloat(l.slice(8));
+      if (!(v > 0)) return null;
+      if (d === null) { d = v; extinf = l; } else if (Math.abs(v - d) > 0.001) return null;
+      seenSeg = true;
+    } else if (!l.startsWith("#")) n++;
+    else if (!seenSeg && /^#EXT-X-(VERSION|TARGETDURATION|DISCONTINUITY-SEQUENCE|PLAYLIST-TYPE):/.test(l)) head.push(l);
+  }
+  if (!n || d === null) return null;
+  const age = (Date.now() - fetchedAtMs) / 1000;
+  const k = Math.floor(age / d);
+  const start = (pdt !== null ? pdt : fetchedAtMs / 1000 - n * d) + k * d;
+  if (overlayFor(rows, token, start - 60, start + n * d + 60)) return null;
+  const out = ["#EXTM3U", ...head, `#EXT-X-MEDIA-SEQUENCE:${seq + k}`];
+  if (pdt !== null) out.push(`#EXT-X-PROGRAM-DATE-TIME:${new Date(start * 1000).toISOString()}`);
+  for (let i = 0; i < n; i++) out.push(extinf, `${origin}/sub/empty.vtt`);
+  return out.join("\n") + "\n";
+}
+
+// Keeps the lists of the first channels in the list (the Israeli ones) read, so that switching
+// to any of them is answered without waiting for the channel's server. At most every 20 seconds.
+let warmedAt = 0;
+function warmLists(base, ctx) {
+  if (!base || Date.now() - warmedAt < 20000) return;
+  warmedAt = Date.now();
+  const list = base.entries.filter(x => x.kind === "media" || x.kind === "master").slice(0, 20);
+  ctx.waitUntil(Promise.all(list.map(async x => {
+    const u = await mediaUrl(x);
+    const c = u && upCache.get(u);
+    if (u && !(c && c.good && Date.now() - c.goodAt < 30000)) await cachedText(u, LIST_TTL);
+  })).catch(() => {}));
+}
+
 async function subPlaylist(req, env, ctx, token, id) {
+  const tStart = Date.now();
   const origin = new URL(req.url).origin;
   const [{ v, ok }, over, base] = await Promise.all([getViewer(env, token), overBudget(env), getBase(env)]);
   if (!ok || over) return emptySubs(origin);   // ends the track; the video goes on
   const e = base && base.entries.find(x => x.id === id);
-  const src = e && await mediaUrl(e);
-  const up = src && await cachedText(src, LIST_TTL);
-  if (!up || !up.text.includes("#EXTINF")) return emptySubs(origin);
-
+  if (!e) return emptySubs(origin);
   const t = now(), key = `${token}|${id}`;
   if (!seenWatch.has(key) || t - seenWatch.get(key) >= DEDUPE_SECONDS) {
     seenWatch.set(key, t);
     ctx.waitUntil(logEvent(env, req, { ...v, last_seen: 0 }, "watch", e.title));
   }
+  warmLists(base, ctx);
+  const t0 = Date.now();
+  const src = await mediaUrl(e);
+
+  // A copy of the channel's list from the last few seconds is moved forward in time and
+  // answered at once; a fresh copy is read in the background for the next request.
+  const snap = src && upCache.get(src);
+  if (snap && snap.good && Date.now() - snap.goodAt > LIST_TTL && Date.now() - snap.goodAt < 90000) {
+    const ahead = moveForward(snap.good.text, snap.goodAt, origin, await activeOverlays(env), token);
+    if (ahead) {
+      ctx.waitUntil(cachedText(src, LIST_TTL).catch(() => {}));
+      return new Response(ahead, { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store", "server-timing": `ahead;dur=${Date.now() - tStart}` } });
+    }
+  }
+  const t1 = Date.now();
+  const up = src && await cachedText(src, LIST_TTL);
+  const timing = `lookup;dur=${t0 - tStart}, list;dur=${Date.now() - t1}`;
+  if (!up || !up.text.includes("#EXTINF")) return emptySubs(origin);
 
   const lines = up.text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   // Wall-clock time of each segment: from PROGRAM-DATE-TIME, or counted back from now.
@@ -347,7 +412,7 @@ async function subPlaylist(req, env, ctx, token, id) {
     out.push(o ? `${origin}/s/${token}/${id}/${o.id}.vtt?d=${sg.dur}&a=${Math.round((o.starts_at - sg.pdt) * 1000)}&b=${Math.round((o.ends_at - sg.pdt) * 1000)}&u=${encodeURIComponent(sg.uri)}`
                : `${origin}/sub/empty.vtt`);
   }
-  return new Response(out.join("\n") + "\n", { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } });
+  return new Response(out.join("\n") + "\n", { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store", "server-timing": timing } });
 }
 
 // The PTS (90 kHz) of the first PES packet in an MPEG-TS segment.
@@ -462,7 +527,7 @@ async function epgInputs(env) {
     infobar: { enabled: s.infobar_enabled === "1", text: s.infobar_text || "", until: s.infobar_until || "" },
     channel: all ? { enabled: true, headline: all.headline, text: all.text } : { enabled: false },
   };
-  data.hash = (await sha256hex(JSON.stringify([data.infobar, data.channel]))).slice(0, 16);
+  data.hash = (await sha256hex(JSON.stringify([data.infobar, data.channel]))).slice(0, 20);
   return data;
 }
 
