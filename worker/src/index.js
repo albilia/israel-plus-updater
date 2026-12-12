@@ -82,8 +82,17 @@ async function getBase(env) {
   return data;
 }
 
+// Viewer rows are kept in memory for 30 seconds, so a channel switch does not wait for the database.
+const viewerCache = new Map();
 async function getViewer(env, token) {
-  const v = await env.DB.prepare("SELECT * FROM viewers WHERE id = ?").bind(token).first();
+  const c = viewerCache.get(token);
+  let v;
+  if (c && Date.now() - c.at < 30000) v = c.v;
+  else {
+    v = await env.DB.prepare("SELECT * FROM viewers WHERE id = ?").bind(token).first();
+    if (viewerCache.size > 500) viewerCache.clear();
+    viewerCache.set(token, { at: Date.now(), v });
+  }
   if (!v) return { v: null, ok: false, why: "unknown" };
   if (v.revoked) return { v, ok: false, why: "revoked" };
   if (v.expires_at && v.expires_at < now()) return { v, ok: false, why: "expired" };
@@ -110,6 +119,7 @@ async function logEvent(env, req, v, kind, channel = "") {
     env.DB.prepare("UPDATE viewers SET last_seen = ?, last_kind = ?, last_channel = ?, last_ip = ?, last_place = ?, last_ua = ? WHERE id = ?")
       .bind(t, kind, channel, c.ip, c.place, c.ua, v.id),
   ]);
+  Object.assign(v, { last_seen: t, last_kind: kind, last_channel: channel });
 }
 
 function denied(why) {
@@ -156,14 +166,16 @@ async function playlist(req, env, ctx, token) {
 }
 
 async function channel(req, env, ctx, token, id) {
-  const { v, ok, why } = await getViewer(env, token);
+  const [{ v, ok, why }, base, over] = await Promise.all([getViewer(env, token), getBase(env), overBudget(env)]);
   if (!ok) return denied(why);
-  const base = await getBase(env);
   const e = base && base.entries.find(x => x.id === id);
   if (!e) return new Response("Channel not found", { status: 404 });
   ctx.waitUntil(logEvent(env, req, v, "channel", e.title));
   const hls = { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } };
-  const subs = !(await overBudget(env));
+  const subs = !over;
+  // Start reading the channel's segment list now, so the subtitle track the player asks
+  // for next is answered at once.
+  if (subs) ctx.waitUntil(mediaUrl(e).then(u => u && cachedText(u, LIST_TTL)).catch(() => {}));
   const origin = new URL(req.url).origin;
   const media = `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="msg",NAME="הודעות",LANGUAGE="he",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES,URI="${origin}/s/${token}/${id}.m3u8"`;
   if (e.kind === "media") {
@@ -177,7 +189,7 @@ async function channel(req, env, ctx, token, id) {
   }
   if (e.kind === "master" && subs) {
     // The channel's own master playlist, with our subtitle track added to every rendition.
-    const up = await fetchText(e.url);
+    const up = await cachedText(e.url, 60000);
     if (up && up.text.includes("#EXT-X-STREAM-INF") && !up.text.includes('TYPE=SUBTITLES')) {
       const out = [];
       let added = false;
@@ -205,6 +217,28 @@ async function fetchText(url) {
     if (!r.ok) return null;
     return { url: r.url, text: await r.text() };
   } catch { return null; }
+}
+
+// Upstream lists shared by all viewers of a channel: one fetch serves everyone for a short
+// time, requests in flight are shared, and if the channel's server fails to answer the last
+// good copy is used, so the subtitle track never ends in the middle of watching.
+const LIST_TTL = 1500;
+const upCache = new Map();
+function cachedText(url, ttlMs) {
+  let c = upCache.get(url);
+  if (!c) {
+    if (upCache.size > 400) upCache.clear();
+    c = { at: 0, p: null, good: null, goodAt: 0 };
+    upCache.set(url, c);
+  }
+  if (c.p && Date.now() - c.at < ttlMs) return c.p;
+  c.at = Date.now();
+  c.p = fetchText(url).then(r => {
+    if (r) { c.good = r; c.goodAt = Date.now(); return r; }
+    c.at = 0;
+    return c.good && Date.now() - c.goodAt < 60000 ? c.good : null;
+  });
+  return c.p;
 }
 
 async function messageVideo(req, env, ctx, token) {
@@ -257,7 +291,7 @@ async function mediaUrl(e) {
   if (e.kind === "media") return e.url;
   const hit = mediaCache.get(e.id);
   if (hit && Date.now() - hit.at < 600000) return hit.url;
-  const up = await fetchText(e.url);
+  const up = await cachedText(e.url, 60000);
   if (!up) return null;
   const lines = up.text.split(/\r?\n/).map(l => l.trim());
   const i = lines.findIndex(l => l.startsWith("#EXT-X-STREAM-INF"));
@@ -275,12 +309,11 @@ function emptySubs(origin) {
 
 async function subPlaylist(req, env, ctx, token, id) {
   const origin = new URL(req.url).origin;
-  const { v, ok } = await getViewer(env, token);
-  if (!ok || await overBudget(env)) return emptySubs(origin);   // ends the track; the video goes on
-  const base = await getBase(env);
+  const [{ v, ok }, over, base] = await Promise.all([getViewer(env, token), overBudget(env), getBase(env)]);
+  if (!ok || over) return emptySubs(origin);   // ends the track; the video goes on
   const e = base && base.entries.find(x => x.id === id);
   const src = e && await mediaUrl(e);
-  const up = src && await fetchText(src);
+  const up = src && await cachedText(src, LIST_TTL);
   if (!up || !up.text.includes("#EXTINF")) return emptySubs(origin);
 
   const t = now(), key = `${token}|${id}`;
@@ -343,6 +376,7 @@ const vttTime = s => {
 };
 const vttEscape = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\s*\n\s*/g, " ");
 
+const ptsCache = new Map();   // video segment URL -> its first PTS
 async function subSegment(req, env, token, id, overlayId) {
   const empty = new Response("WEBVTT\n\n", { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "no-store" } });
   const { ok } = await getViewer(env, token);
@@ -353,11 +387,15 @@ async function subSegment(req, env, token, id, overlayId) {
   const d = Math.min(Math.max(parseFloat(q.get("d")) || 4, 0.5), 30);
   const from = Math.max(0, (Number(q.get("a")) || 0) / 1000), to = Math.min(d, (Number(q.get("b")) || d * 1000) / 1000);
   if (to <= from) return empty;
-  let pts = null;
-  try {
-    const r = await fetch(q.get("u"), { headers: { range: "bytes=0-37599", "user-agent": "Mozilla/5.0" } });
-    if (r.ok) pts = firstPts(await r.arrayBuffer());
-  } catch {}
+  const u = q.get("u");
+  let pts = ptsCache.get(u) ?? null;
+  if (pts === null) {
+    try {
+      const r = await fetch(u, { headers: { range: "bytes=0-37599", "user-agent": "Mozilla/5.0" } });
+      if (r.ok) pts = firstPts(await r.arrayBuffer());
+    } catch {}
+    if (pts !== null) { if (ptsCache.size > 2000) ptsCache.clear(); ptsCache.set(u, pts); }
+  }
   const text = `<b>${o.label ? vttEscape(o.label) + " | " : ""}${vttEscape(o.text)}</b>`;
   const body = ["WEBVTT", pts !== null ? `X-TIMESTAMP-MAP=MPEGTS:${pts},LOCAL:00:00:00.000` : null, "",
     "STYLE\n::cue { font-size: 95%; }\n",
@@ -521,6 +559,7 @@ async function adminApi(req, env, path) {
     return json({ id });
   }
   if ((m = path.match(/^viewers\/([A-Za-z0-9]+)$/))) {
+    viewerCache.delete(m[1]);
     if (method === "PATCH") {
       const b = await req.json();
       const v = await env.DB.prepare("SELECT * FROM viewers WHERE id = ?").bind(m[1]).first();
