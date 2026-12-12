@@ -27,3 +27,16 @@ CREATE TABLE IF NOT EXISTS message_targets (
   PRIMARY KEY (message_id, viewer_id)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+-- messages over the picture (subtitle track), shown from starts_at to ends_at
+CREATE TABLE IF NOT EXISTS overlays (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL, starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL,
+  target TEXT NOT NULL,         -- all | some
+  label TEXT, text TEXT, active INTEGER DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS overlay_targets (
+  overlay_id INTEGER NOT NULL, viewer_id TEXT NOT NULL,
+  PRIMARY KEY (overlay_id, viewer_id)
+);
+-- requests counted by the server itself, per UTC day (Cloudflare's free quota resets at 00:00 UTC)
+CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0);

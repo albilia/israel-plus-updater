@@ -1,7 +1,9 @@
 // Israel Plus server (Cloudflare Worker).
 //
 // Viewers:  /p/<token>.m3u       personal playlist
-//           /c/<token>/<id>      a channel: logs the tune, then sends the player to the stream
+//           /c/<token>/<id>      a channel: logs the tune, then sends the player to the stream,
+//                                with a subtitle track that carries messages over the picture
+//           /s/<token>/<id>.m3u8 that subtitle track (live, mirrors the video playlist)
 //           /m/<token>.mp4       the message video meant for this viewer
 // GitHub:   /api/ingest          the 3-hourly check uploads the playlist and channel status
 //           /api/sync            infobar + message headline for the EPG it builds
@@ -15,16 +17,22 @@ const REPO = "albilia/israel-plus-updater";
 const OIDC_AUD = "israel-plus";
 const SESSION_DAYS = 30;
 const DEDUPE_SECONDS = 60;
+// Cloudflare's free plan allows 100,000 requests a day. Past this many, the server stops
+// adding the subtitle track (its refreshes are most of the traffic) so channels keep working.
+const DAILY_BUDGET = 85000;
 
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const p = url.pathname;
+    countRequest(env, ctx);
     try {
       let m;
       if ((m = p.match(/^\/p\/([A-Za-z0-9]+)(?:\.m3u8?)?$/))) return await playlist(req, env, ctx, m[1]);
       if ((m = p.match(/^\/c\/([A-Za-z0-9]+)\/([a-f0-9]+)$/))) return await channel(req, env, ctx, m[1], m[2]);
       if ((m = p.match(/^\/m\/([A-Za-z0-9]+)\.mp4$/))) return await messageVideo(req, env, ctx, m[1]);
+      if ((m = p.match(/^\/s\/([A-Za-z0-9]+)\/([a-f0-9]+)\.m3u8$/))) return await subPlaylist(req, env, ctx, m[1], m[2]);
+      if ((m = p.match(/^\/s\/([A-Za-z0-9]+)\/([a-f0-9]+)\/(\d+)\.vtt$/))) return await subSegment(req, env, m[1], m[2], Number(m[3]));
       if (p === "/api/ingest" && req.method === "POST") return await ingest(req, env);
       if (p === "/api/sync") return await sync(req, env);
       if (p === "/api/dirty") return json({ dirty: await isDirty(env) });
@@ -154,14 +162,49 @@ async function channel(req, env, ctx, token, id) {
   const e = base && base.entries.find(x => x.id === id);
   if (!e) return new Response("Channel not found", { status: 404 });
   ctx.waitUntil(logEvent(env, req, v, "channel", e.title));
+  const hls = { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } };
+  const subs = !(await overBudget(env));
+  const origin = new URL(req.url).origin;
+  const media = `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="msg",NAME="הודעות",LANGUAGE="he",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES,URI="${origin}/s/${token}/${id}.m3u8"`;
   if (e.kind === "media") {
-    // A one-line master playlist: the player fetches it once from here, then refreshes the
-    // stream straight from its CDN, so this server is not in the way while watching.
+    // A one-line master playlist: the player fetches it once from here, then reads the
+    // video straight from its CDN. Only the small subtitle track comes from this server.
     const res = e.height ? `,RESOLUTION=${Math.round(e.height * 16 / 9)}x${e.height}` : "";
-    const body = `#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=${e.bw || 3000000}${res}\n${e.url}\n`;
-    return new Response(body, { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } });
+    const lines = ["#EXTM3U", subs ? "#EXT-X-VERSION:4" : "#EXT-X-VERSION:3"];
+    if (subs) lines.push(media);
+    lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${e.bw || 3000000}${res}${subs ? ',SUBTITLES="msg"' : ""}`, e.url, "");
+    return new Response(lines.join("\n"), hls);
+  }
+  if (e.kind === "master" && subs) {
+    // The channel's own master playlist, with our subtitle track added to every rendition.
+    const up = await fetchText(e.url);
+    if (up && up.text.includes("#EXT-X-STREAM-INF") && !up.text.includes('TYPE=SUBTITLES')) {
+      const out = [];
+      let added = false;
+      for (const raw of up.text.split(/\r?\n/)) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (line.startsWith("#EXT-X-STREAM-INF:")) {
+          if (!added) { out.push(media); added = true; }
+          out.push(line + ',SUBTITLES="msg"');
+        } else if (line.startsWith("#EXT-X-MEDIA:") || line.startsWith("#EXT-X-I-FRAME-STREAM-INF:")) {
+          out.push(line.replace(/URI="([^"]+)"/, (_, u) => `URI="${new URL(u, up.url)}"`));
+        } else if (line.startsWith("#")) {
+          out.push(line.startsWith("#EXT-X-VERSION:") ? "#EXT-X-VERSION:" + Math.max(4, Number(line.slice(15)) || 0) : line);
+        } else out.push(new URL(line, up.url).toString());
+      }
+      return new Response(out.join("\n") + "\n", hls);
+    }
   }
   return new Response(null, { status: 302, headers: { location: e.url, "cache-control": "no-store" } });
+}
+
+async function fetchText(url) {
+  try {
+    const r = await fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, cf: { cacheTtl: 0 } });
+    if (!r.ok) return null;
+    return { url: r.url, text: await r.text() };
+  } catch { return null; }
 }
 
 async function messageVideo(req, env, ctx, token) {
@@ -188,6 +231,160 @@ function ranged(req, buf, type) {
     status: 206, headers: { ...h, "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1) },
   });
 }
+
+// ------------------------------------------------------------------ messages over the picture
+// The subtitle track mirrors the video's media playlist segment by segment. A segment
+// that falls inside a message's time window points to a WebVTT file made here, which
+// carries the MPEG-TS time of its video segment so the text shows exactly then. All other
+// segments point to a static empty file, which Cloudflare serves without counting it.
+
+let overlayCache = { at: 0, rows: [] };
+async function activeOverlays(env) {
+  if (Date.now() - overlayCache.at < 5000) return overlayCache.rows;
+  const t = now();
+  const rows = (await env.DB.prepare("SELECT * FROM overlays WHERE active = 1 AND ends_at > ? ORDER BY created_at DESC").bind(t - 120).all()).results;
+  const targets = rows.length ? (await env.DB.prepare(
+    `SELECT overlay_id, viewer_id FROM overlay_targets WHERE overlay_id IN (${rows.map(() => "?").join(",")})`).bind(...rows.map(r => r.id)).all()).results : [];
+  for (const r of rows) r.viewers = new Set(targets.filter(x => x.overlay_id === r.id).map(x => x.viewer_id));
+  overlayCache = { at: Date.now(), rows };
+  return rows;
+}
+const overlayFor = (rows, token, a, b) =>
+  rows.find(o => (o.target === "all" || o.viewers.has(token)) && o.starts_at < b && o.ends_at > a);
+
+const mediaCache = new Map();   // channel id -> its first rendition's media playlist (for masters)
+async function mediaUrl(e) {
+  if (e.kind === "media") return e.url;
+  const hit = mediaCache.get(e.id);
+  if (hit && Date.now() - hit.at < 600000) return hit.url;
+  const up = await fetchText(e.url);
+  if (!up) return null;
+  const lines = up.text.split(/\r?\n/).map(l => l.trim());
+  const i = lines.findIndex(l => l.startsWith("#EXT-X-STREAM-INF"));
+  const u = i >= 0 ? lines.slice(i + 1).find(l => l && !l.startsWith("#")) : null;
+  const url = u ? new URL(u, up.url).toString() : null;
+  mediaCache.set(e.id, { at: Date.now(), url });
+  return url;
+}
+
+const seenWatch = new Map();    // "viewer|channel" -> last logged (seconds), to write at most once a minute
+function emptySubs(origin) {
+  return new Response(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:10\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXTINF:10,\n${origin}/sub/empty.vtt\n#EXT-X-ENDLIST\n`,
+    { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } });
+}
+
+async function subPlaylist(req, env, ctx, token, id) {
+  const origin = new URL(req.url).origin;
+  const { v, ok } = await getViewer(env, token);
+  if (!ok || await overBudget(env)) return emptySubs(origin);   // ends the track; the video goes on
+  const base = await getBase(env);
+  const e = base && base.entries.find(x => x.id === id);
+  const src = e && await mediaUrl(e);
+  const up = src && await fetchText(src);
+  if (!up || !up.text.includes("#EXTINF")) return emptySubs(origin);
+
+  const t = now(), key = `${token}|${id}`;
+  if (!seenWatch.has(key) || t - seenWatch.get(key) >= DEDUPE_SECONDS) {
+    seenWatch.set(key, t);
+    ctx.waitUntil(logEvent(env, req, { ...v, last_seen: 0 }, "watch", e.title));
+  }
+
+  const lines = up.text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  // Wall-clock time of each segment: from PROGRAM-DATE-TIME, or counted back from now.
+  const segs = [];
+  let dur = 0, pdt = null;
+  for (const l of lines) {
+    if (l.startsWith("#EXT-X-PROGRAM-DATE-TIME:")) pdt = Date.parse(l.slice(25)) / 1000;
+    else if (l.startsWith("#EXTINF:")) dur = parseFloat(l.slice(8)) || 0;
+    else if (!l.startsWith("#")) { segs.push({ uri: new URL(l, up.url).toString(), dur, pdt }); if (pdt !== null) pdt += dur; }
+  }
+  if (segs.length && segs[0].pdt === null) {
+    let end = t;
+    for (let i = segs.length - 1; i >= 0; i--) { end -= segs[i].dur; segs[i].pdt = end; }
+  }
+  const rows = await activeOverlays(env);
+  const out = [];
+  let i = 0;
+  for (const l of lines) {
+    if (l.startsWith("#EXT-X-KEY") || l.startsWith("#EXT-X-MAP") || l.startsWith("#EXT-X-INDEPENDENT") ||
+        l.startsWith("#EXT-X-BYTERANGE")) continue;
+    if (l.startsWith("#")) { out.push(l); continue; }
+    const sg = segs[i++];
+    const o = overlayFor(rows, token, sg.pdt, sg.pdt + sg.dur);
+    out.push(o ? `${origin}/s/${token}/${id}/${o.id}.vtt?d=${sg.dur}&a=${Math.round((o.starts_at - sg.pdt) * 1000)}&b=${Math.round((o.ends_at - sg.pdt) * 1000)}&u=${encodeURIComponent(sg.uri)}`
+               : `${origin}/sub/empty.vtt`);
+  }
+  return new Response(out.join("\n") + "\n", { headers: { "content-type": "application/vnd.apple.mpegurl", "cache-control": "no-store" } });
+}
+
+// The PTS (90 kHz) of the first PES packet in an MPEG-TS segment.
+function firstPts(buf) {
+  const b = new Uint8Array(buf);
+  for (let i = 0; i + 188 <= b.length; i += 188) {
+    if (b[i] !== 0x47 || !(b[i + 1] & 0x40)) continue;           // sync byte, payload unit start
+    const afc = (b[i + 3] >> 4) & 3;
+    let o = i + 4;
+    if (afc === 2) continue;
+    if (afc === 3) o += 1 + b[o];
+    if (b[o] !== 0 || b[o + 1] !== 0 || b[o + 2] !== 1) continue;  // PES start code
+    const sid = b[o + 3];
+    if (!((sid >= 0xc0 && sid <= 0xef) || sid === 0xbd)) continue; // audio/video
+    if (!(b[o + 7] & 0x80)) continue;                              // has PTS
+    const p = o + 9;
+    return ((b[p] >> 1) & 7) * 2 ** 30 + (b[p + 1] << 22 | (b[p + 2] >> 1) << 15 | b[p + 3] << 7 | b[p + 4] >> 1);
+  }
+  return null;
+}
+
+const vttTime = s => {
+  s = Math.max(0, s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), sec = (s % 60).toFixed(3);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${sec.padStart(6, "0")}`;
+};
+const vttEscape = s => String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\s*\n\s*/g, " ");
+
+async function subSegment(req, env, token, id, overlayId) {
+  const empty = new Response("WEBVTT\n\n", { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "no-store" } });
+  const { ok } = await getViewer(env, token);
+  if (!ok) return empty;
+  const o = (await activeOverlays(env)).find(x => x.id === overlayId);
+  if (!o) return empty;
+  const q = new URL(req.url).searchParams;
+  const d = Math.min(Math.max(parseFloat(q.get("d")) || 4, 0.5), 30);
+  const from = Math.max(0, (Number(q.get("a")) || 0) / 1000), to = Math.min(d, (Number(q.get("b")) || d * 1000) / 1000);
+  if (to <= from) return empty;
+  let pts = null;
+  try {
+    const r = await fetch(q.get("u"), { headers: { range: "bytes=0-37599", "user-agent": "Mozilla/5.0" } });
+    if (r.ok) pts = firstPts(await r.arrayBuffer());
+  } catch {}
+  const text = `<b>${o.label ? vttEscape(o.label) + " | " : ""}${vttEscape(o.text)}</b>`;
+  const body = ["WEBVTT", pts !== null ? `X-TIMESTAMP-MAP=MPEGTS:${pts},LOCAL:00:00:00.000` : null, "",
+    "STYLE\n::cue { font-size: 95%; }\n",
+    `${vttTime(from)} --> ${vttTime(to)} line:85% align:center size:90%`, text, ""].filter(l => l !== null).join("\n");
+  return new Response(body, { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "no-store" } });
+}
+
+// ------------------------------------------------------------------ usage
+// Requests that reach this code, counted in memory and added to D1 in batches.
+const usage = { pending: 0, flushedAt: 0, total: null, readAt: 0 };
+const utcDay = () => new Date().toISOString().slice(0, 10);
+function countRequest(env, ctx) {
+  usage.pending++;
+  if (usage.pending >= 25 || Date.now() - usage.flushedAt > 30000) {
+    const n = usage.pending;
+    usage.pending = 0; usage.flushedAt = Date.now();
+    ctx.waitUntil(env.DB.prepare("INSERT INTO usage (day, requests) VALUES (?, ?) ON CONFLICT(day) DO UPDATE SET requests = requests + excluded.requests")
+      .bind(utcDay(), n).run().catch(() => {}));
+  }
+}
+async function usageToday(env) {
+  if (usage.total !== null && Date.now() - usage.readAt < 30000) return usage.total;
+  const r = await env.DB.prepare("SELECT requests FROM usage WHERE day = ?").bind(utcDay()).first();
+  usage.total = (r && r.requests) || 0; usage.readAt = Date.now();
+  return usage.total;
+}
+const overBudget = async env => (await usageToday(env)) > DAILY_BUDGET;
 
 // ------------------------------------------------------------------ GitHub
 
@@ -305,6 +502,8 @@ async function adminApi(req, env, path) {
       now: now(), status, settings: s, viewers: viewers.results,
       messages: messages.results.map(x => ({ ...x, viewers: targets.results.filter(t => t.message_id === x.id).map(t => t.viewer_id) })),
       dirty: await isDirty(env), playlist_updated: base && base.updated,
+      overlays: (await activeOverlays(env)).filter(o => o.ends_at > now()).map(o => ({ ...o, viewers: [...o.viewers] })),
+      usage: { today: await usageToday(env), budget: DAILY_BUDGET, limit: 100000 },
     });
   }
 
@@ -363,6 +562,27 @@ async function adminApi(req, env, path) {
   if ((m = path.match(/^messages\/(\d+)$/)) && method === "DELETE") {
     await env.DB.prepare("UPDATE messages SET active = 0 WHERE id = ?").bind(Number(m[1])).run();
     await env.KV.delete(`video:${m[1]}`);
+    return json({ ok: true });
+  }
+
+  if (path === "overlays" && method === "POST") {
+    const b = await req.json();
+    const target = b.target === "all" ? "all" : "some";
+    const ids = target === "some" ? (b.viewers || []).filter(x => /^[A-Za-z0-9]+$/.test(x)) : [];
+    if (target === "some" && !ids.length) return json({ error: "no viewers" }, 400);
+    const text = String(b.text || "").trim().slice(0, 160);
+    if (!text) return json({ error: "no text" }, 400);
+    const secs = Math.min(Math.max(Number(b.seconds) || 30, 5), 24 * 3600);
+    const t = now();
+    const r = await env.DB.prepare("INSERT INTO overlays (created_at, starts_at, ends_at, target, label, text, active) VALUES (?, ?, ?, ?, ?, ?, 1) RETURNING id")
+      .bind(t, t, t + secs, target, String(b.label || "").trim().slice(0, 20), text).first();
+    if (ids.length) await env.DB.batch(ids.map(v => env.DB.prepare("INSERT INTO overlay_targets (overlay_id, viewer_id) VALUES (?, ?)").bind(r.id, v)));
+    overlayCache.at = 0;
+    return json({ id: r.id });
+  }
+  if ((m = path.match(/^overlays\/(\d+)$/)) && method === "DELETE") {
+    await env.DB.prepare("UPDATE overlays SET active = 0, ends_at = MIN(ends_at, ?) WHERE id = ?").bind(now(), Number(m[1])).run();
+    overlayCache.at = 0;
     return json({ ok: true });
   }
 

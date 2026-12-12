@@ -75,6 +75,14 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
 .msgitem { padding:10px 0; border-top:1px solid var(--line); display:flex; gap:10px; align-items:flex-start; }
 .msgitem:first-child { border-top:0; }
 .msgitem div { flex:1; }
+.tvmock { position:relative; aspect-ratio:16/9; border:8px solid #1b1d22; border-radius:12px; overflow:hidden;
+  background:radial-gradient(ellipse at 50% 40%, #2a3b5c, #070a12 75%); container-type:inline-size; }
+.ovl { position:absolute; inset-inline:5%; bottom:11%; text-align:center; }
+.ovl span { background:#000c; color:#fff; font-weight:700; font-size:3.4cqw; padding:.15em .5em; line-height:1.5;
+  box-decoration-break:clone; -webkit-box-decoration-break:clone; }
+.meter { height:8px; background:#22314d; border-radius:4px; overflow:hidden; margin:6px 0 2px; }
+.meter i { display:block; height:100%; background:var(--ok); }
+.live { color:var(--ok); font-weight:600; }
 </style>
 </head>
 <body>
@@ -103,6 +111,7 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
     <!-- channels -->
     <section data-pane="channels">
       <p class="sub" id="updated"></p>
+      <div class="card" id="usageCard"></div>
       <div class="card"><h2>ערוצי טלוויזיה</h2><table id="tv"></table></div>
       <div class="card"><h2>רדיו</h2><div class="radio" id="radio"></div></div>
     </section>
@@ -121,7 +130,27 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
       <div class="grid2">
         <div>
           <div class="card">
-            <h2>הודעה חדשה</h2>
+            <h2>הודעה על המסך, בכל ערוץ</h2>
+            <p class="hint" style="margin-top:-6px">מופיעה בתחתית המסך מעל השידור, בכל ערוץ שהצופה נמצא בו, תוך כ־10–20 שניות. לא מופיעה בערוצי רדיו.</p>
+            <label>למי לשלוח</label>
+            <label class="check"><input type="radio" name="oTarget" value="all" checked> כל הצופים</label>
+            <label class="check"><input type="radio" name="oTarget" value="some"> צופים מסוימים</label>
+            <div class="picker" id="oPicker" hidden></div>
+            <div class="row">
+              <div style="width:120px"><label for="oLabel">תווית</label><input type="text" id="oLabel" maxlength="20" value="מבזק"></div>
+              <div style="flex:1;min-width:180px"><label for="oText">ההודעה</label><input type="text" id="oText" maxlength="160" placeholder="למשל: שידור מיוחד בערוץ 12 בשעה 21:00"></div>
+            </div>
+            <label for="oTime">כמה זמן להציג</label>
+            <select id="oTime">
+              <option value="20">20 שניות</option><option value="60" selected>דקה</option><option value="300">5 דקות</option>
+              <option value="900">15 דקות</option><option value="3600">שעה</option><option value="10800">3 שעות</option>
+            </select>
+            <div class="row" style="margin-top:16px"><button class="primary" id="oSend" style="flex:1">שלח למסך</button></div>
+            <div class="hint" id="oStatus" style="margin-top:8px"></div>
+            <div id="oList" style="margin-top:10px"></div>
+          </div>
+          <div class="card">
+            <h2>הודעה בערוץ ההודעות</h2>
             <label>למי לשלוח</label>
             <label class="check"><input type="radio" name="target" value="all" checked> כל הצופים</label>
             <label class="check"><input type="radio" name="target" value="some"> צופים מסוימים</label>
@@ -150,6 +179,11 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
           </div>
         </div>
         <div>
+          <div class="card">
+            <h2>כך תיראה ההודעה על המסך</h2>
+            <div class="tvmock"><div class="ovl" id="oPreview"></div></div>
+            <p class="hint">המראה הסופי (גודל וגופן) נקבע באפליקציה של הצופה.</p>
+          </div>
           <div class="card">
             <h2>כך זה ייראה בערוץ ההודעות</h2>
             <canvas class="preview" id="canvas" width="1280" height="720"></canvas>
@@ -231,14 +265,23 @@ $("tabs").onclick = e => {
 async function load() {
   S = await api("state");
   show("app");
-  renderChannels(); renderViewers(); renderLinks(); renderMessages(); fillInfobar();
+  renderChannels(); renderViewers(); renderLinks(); renderMessages(); renderOverlays(); fillInfobar();
   const tab = location.hash.slice(1);
   if (tab) document.querySelector(`#tabs [data-tab="${tab}"]`)?.click();
 }
-setInterval(() => { if (!$("app").hidden && document.visibilityState === "visible") api("state").then(s => { S = s; renderChannels(); renderViewers(); }).catch(() => {}); }, 60000);
+setInterval(() => { if (!$("app").hidden && document.visibilityState === "visible") api("state").then(s => { S = s; renderChannels(); renderViewers(); renderOverlays(); }).catch(() => {}); }, 20000);
 
 // ---------------------------------------------------------------- channels
+function renderUsage() {
+  const u = S.usage || { today: 0, limit: 100000, budget: 85000 };
+  const pct = Math.min(100, u.today / u.limit * 100);
+  $("usageCard").innerHTML = `<h2>שימוש בשרת היום</h2>
+    <div class="meter"><i style="width:${pct}%;background:${u.today > u.budget ? "var(--bad)" : pct > 60 ? "var(--warn)" : "var(--ok)"}"></i></div>
+    <div class="sub">${u.today.toLocaleString("he-IL")} בקשות מתוך ${u.limit.toLocaleString("he-IL")} החינמיות. המונה מתאפס בכל לילה ב־${new Date(new Date().setUTCHours(24, 0, 0, 0)).toLocaleTimeString("he-IL", { ...tz, hour: "2-digit", minute: "2-digit" })}.
+    ${u.today > u.budget ? "<b style='color:var(--bad)'>קרוב לגבול: ההודעות על המסך הושבתו עד האיפוס, הערוצים ממשיכים לעבוד.</b>" : ""}</div>`;
+}
 function renderChannels() {
+  renderUsage();
   const st = S.status;
   if (!st) { $("updated").textContent = "עוד לא התקבלה בדיקה מהענן. היא רצה כל 3 שעות."; $("tv").innerHTML = ""; return; }
   $("updated").textContent = "בדיקה אחרונה: " + new Date(st.updated).toLocaleString("he-IL", { ...tz, dateStyle: "full", timeStyle: "short" });
@@ -260,16 +303,18 @@ function renderChannels() {
 }
 
 // ---------------------------------------------------------------- viewers
-const kindText = { playlist: "פתח את הפלייליסט", channel: "עבר לערוץ", message: "צפה בהודעה" };
+const kindText = { playlist: "פתח את הפלייליסט", channel: "עבר לערוץ", message: "צפה בהודעה", watch: "צופה ב" };
 function renderViewers() {
   const vs = [...S.viewers].sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0));
-  const recent = vs.filter(v => v.last_seen && S.now - v.last_seen < 4 * 3600).length;
+  const recent = vs.filter(v => v.last_seen && S.now - v.last_seen < 150 && ["watch", "channel"].includes(v.last_kind)).length;
   $("cViewers").textContent = recent || "";
   if (!vs.length) { $("viewerList").innerHTML = `<div class="empty">עוד אין צופים. יוצרים קישור אישי בלשונית "קישורים".</div>`; return; }
   $("viewerList").innerHTML = vs.map(v => {
     const d = v.last_seen ? S.now - v.last_seen : null;
-    const dot = d === null ? "idle" : d < 900 ? "ok" : d < 4 * 3600 ? "warnbg" : "idle";
-    const what = v.last_seen ? `${kindText[v.last_kind] || ""}${v.last_channel ? ": " + esc(v.last_channel) : ""} · ${ago(v.last_seen)}` : "עוד לא השתמש בקישור";
+    const live = d !== null && d < 150 && (v.last_kind === "watch" || v.last_kind === "channel");
+    const dot = d === null ? "idle" : live ? "ok" : d < 4 * 3600 ? "warnbg" : "idle";
+    const what = live ? `<span class="live">צופה עכשיו</span>${v.last_channel ? " · " + esc(v.last_channel) : ""}`
+      : v.last_seen ? `${kindText[v.last_kind] || ""}${v.last_channel ? ": " + esc(v.last_channel) : ""} · ${ago(v.last_seen)}` : "עוד לא השתמש בקישור";
     const [cls, label] = viewerState(v);
     return `<div class="viewer" data-id="${v.id}">
       <span class="dot ${dot}" style="margin-top:7px"></span>
@@ -392,6 +437,44 @@ function renderMessages() {
     await api("messages/" + b.dataset.del, { method: "DELETE" }); await load(); toast("ההודעה הוסרה");
   });
 }
+
+// ---------------------------------------------------------------- messages over the picture
+function overlayPreview() {
+  const label = $("oLabel").value.trim(), text = $("oText").value.trim() || "כך תיראה ההודעה";
+  $("oPreview").innerHTML = `<span>${esc(label ? label + " | " : "")}${esc(text)}</span>`;
+}
+["oLabel", "oText"].forEach(id => $(id).addEventListener("input", overlayPreview));
+overlayPreview();
+document.querySelectorAll('input[name=oTarget]').forEach(r => r.onchange = () => { $("oPicker").hidden = r.value !== "some" || !r.checked; });
+function renderOverlays() {
+  const active = S.viewers.filter(v => !v.revoked && !(v.expires_at && v.expires_at < S.now));
+  const checked = new Set([...$("oPicker").querySelectorAll("input:checked")].map(x => x.value));
+  $("oPicker").innerHTML = active.length ? active.map(v => `<label class="check"><input type="checkbox" value="${v.id}" ${checked.has(v.id) ? "checked" : ""}> ${esc(v.name)}</label>`).join("")
+    : `<div class="hint">אין צופים פעילים.</div>`;
+  const names = id => (S.viewers.find(v => v.id === id) || {}).name || "צופה שנמחק";
+  const live = (S.overlays || []).filter(o => o.active && o.ends_at > S.now);
+  $("oList").innerHTML = live.map(o => `<div class="msgitem"><div><b>${esc(o.label ? o.label + " | " : "")}${esc(o.text)}</b>
+      <div class="sub">${o.target === "all" ? "לכל הצופים" : "ל: " + o.viewers.map(names).map(esc).join(", ")} · עד ${hm(o.ends_at * 1000)}</div></div>
+      <button class="small danger" data-stop="${o.id}">הפסק</button></div>`).join("");
+  $("oList").querySelectorAll("[data-stop]").forEach(b => b.onclick = async () => {
+    await api("overlays/" + b.dataset.stop, { method: "DELETE" }); await load(); toast("ההודעה הופסקה");
+  });
+}
+$("oSend").onclick = async () => {
+  const target = document.querySelector('input[name=oTarget]:checked').value;
+  const viewers = [...$("oPicker").querySelectorAll("input:checked")].map(x => x.value);
+  const text = $("oText").value.trim();
+  if (!text) return toast("כתוב את ההודעה");
+  if (target === "some" && !viewers.length) return toast("בחר לפחות צופה אחד");
+  $("oSend").disabled = true;
+  try {
+    await api("overlays", { method: "POST", body: JSON.stringify({ target, viewers, text, label: $("oLabel").value.trim(), seconds: Number($("oTime").value) }) });
+    $("oStatus").textContent = "נשלח. ההודעה תופיע אצל מי שצופה עכשיו תוך כ־10–20 שניות.";
+    $("oText").value = ""; overlayPreview();
+    await load();
+  } catch (e) { $("oStatus").textContent = "השליחה נכשלה: " + e.message; }
+  finally { $("oSend").disabled = false; }
+};
 
 // The video is made right here in the browser from the canvas: no server needed for it.
 async function makeVideo(onProgress) {
