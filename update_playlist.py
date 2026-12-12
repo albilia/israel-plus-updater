@@ -407,7 +407,8 @@ def israel_end_of_day(day):
 
 def message_hash(msgs):
     ch = msgs.get("channel") or {}
-    raw = json.dumps([ch.get("headline", ""), ch.get("text", "")], ensure_ascii=False)
+    # the number changes when the drawing changes, so players fetch the new video
+    raw = json.dumps([ch.get("headline", ""), ch.get("text", ""), 2], ensure_ascii=False)
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
 
 

@@ -40,7 +40,9 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FFFF☀-➿️‍⬀-⯿]")
 
 
 def font(size, weight="Regular"):
-    f = ImageFont.truetype(FONT, size)
+    # BASIC layout everywhere: with libraqm (as on the GitHub runner) Pillow would reorder the
+    # Hebrew itself, on top of python-bidi, and the text would come out reversed.
+    f = ImageFont.truetype(FONT, size, layout_engine=ImageFont.Layout.BASIC)
     try:
         f.set_variation_by_name(weight)
     except Exception:
