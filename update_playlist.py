@@ -22,7 +22,9 @@ Only the standard library is used.
 """
 
 import argparse
+import copy
 import datetime as dt
+import hashlib
 import gzip
 import io
 import json
@@ -38,6 +40,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
 TIMEOUT = 15
+MESSAGES_ID = "messages.il"
 log_lines = []
 
 
@@ -148,6 +151,23 @@ def evaluate(url, target_height=None):
     return {"ok": False, "status": st}
 
 
+def audio_ok(url):
+    """A radio stream is OK if it answers with audio (or an HLS playlist that plays)."""
+    if ".m3u8" in url:
+        r = evaluate(url)
+        return r["ok"], r.get("status", 0)
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Icy-MetaData": "0"})
+    try:
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            ctype = (r.headers.get("Content-Type") or "").lower()
+            data = r.read(2048)
+            return (ctype.startswith("audio/") or "mpeg" in ctype or "aac" in ctype) and len(data) > 0, r.status
+    except urllib.error.HTTPError as e:
+        return False, e.code
+    except Exception:
+        return False, 0
+
+
 def quality_label(h):
     return "FHD" if h >= 1080 else "HD" if h >= 720 else ""
 
@@ -240,17 +260,81 @@ def load_epg(urls):
     return sources
 
 
+XMLTV_RE = re.compile(r"^(\d{14})\s*([+-])(\d{2})(\d{2})")
+
+
+def to_utc(stamp):
+    """'20261212200000 +0200' -> '20261212180000 +0000'. Stamps without an offset are left as is."""
+    m = XMLTV_RE.match(stamp or "")
+    if not m:
+        return stamp
+    t = dt.datetime.strptime(m.group(1), "%Y%m%d%H%M%S")
+    off = dt.timedelta(hours=int(m.group(3)), minutes=int(m.group(4)))
+    t = t - off if m.group(2) == "+" else t + off
+    return t.strftime("%Y%m%d%H%M%S") + " +0000"
+
+
+def stamp(t):
+    return t.strftime("%Y%m%d%H%M%S") + " +0000"
+
+
+def parse_stamp(s):
+    """XMLTV stamp (already UTC) -> aware datetime."""
+    return dt.datetime.strptime(to_utc(s)[:14], "%Y%m%d%H%M%S").replace(tzinfo=dt.timezone.utc)
+
+
+def israel_offset(t):
+    """Hours Israel is ahead of UTC at the UTC moment t (2 in winter, 3 in summer)."""
+    try:
+        from zoneinfo import ZoneInfo
+        return int(t.astimezone(ZoneInfo("Asia/Jerusalem")).utcoffset().total_seconds() // 3600)
+    except Exception:  # no tz database (Windows without tzdata): Israeli law since 2013
+        y = t.year
+        mar = dt.datetime(y, 3, 31, tzinfo=dt.timezone.utc)
+        mar -= dt.timedelta(days=(mar.weekday() + 1) % 7)           # last Sunday of March
+        begin = mar - dt.timedelta(days=2)                           # Friday before, 02:00 IST
+        octo = dt.datetime(y, 10, 31, tzinfo=dt.timezone.utc)
+        octo -= dt.timedelta(days=(octo.weekday() + 1) % 7)          # last Sunday of October
+        end = octo - dt.timedelta(hours=1)                           # 02:00 IDT = 23:00 UTC Sat
+        return 3 if begin <= t < end else 2
+
+
 def pick_epg(sources, candidates):
-    """First source (in priority order) that has programmes for one of the candidate ids."""
+    """Programmes for one channel.
+
+    The first source (in priority order) with data is the main one. Other sources only
+    extend it past its last programme and fill in missing descriptions, so titles never
+    jump between sources."""
+    found = []
     for url, progs in sources:
         for cid in candidates:
             if progs.get(cid):
-                return url, cid, progs[cid]
-    return None, None, []
+                found.append((url, cid, progs[cid]))
+                break
+    if not found:
+        return None, None, []
+    url, cid, main = found[0]
+    main = sorted(main, key=lambda e: to_utc(e.get("start") or ""))
+    for _, _, extra in found[1:]:
+        by_start = {to_utc(e.get("start") or ""): e for e in extra}
+        for p in main:
+            if p.find("desc") is None:
+                other = by_start.get(to_utc(p.get("start") or ""))
+                if other is not None and other.find("desc") is not None:
+                    p.append(copy.deepcopy(other.find("desc")))
+        last = to_utc(main[-1].get("stop") or "") if main else ""
+        main += [e for e in sorted(extra, key=lambda e: to_utc(e.get("start") or ""))
+                 if to_utc(e.get("start") or "") >= last]
+    return url, cid, main
 
 
-def build_epg(channels):
-    """channels: list of (id, name, logo, [programme elements]) -> gzipped XMLTV bytes."""
+def build_epg(channels, infobar=None):
+    """channels: list of (id, name, logo, [programme elements]) -> gzipped XMLTV bytes.
+
+    Every time is written in UTC (+0000): players convert it to the device clock, so the
+    switch between summer and winter time needs no setting anywhere.
+    infobar: (text, start, stop) - prefix the titles of programmes on air in that window,
+    so the message shows in the info bar that players display when you change channel."""
     tv = ET.Element("tv", {"generator-info-name": "israel-plus-updater"})
     for cid, name, logo, _ in channels:
         ch = ET.SubElement(tv, "channel", {"id": cid})
@@ -258,11 +342,43 @@ def build_epg(channels):
         if logo:
             ET.SubElement(ch, "icon", {"src": logo})
     for cid, _, _, progs in channels:
-        for p in sorted(progs, key=lambda e: e.get("start") or ""):
+        for p in sorted(progs, key=lambda e: to_utc(e.get("start") or "")):
+            p = copy.deepcopy(p)
             p.set("channel", cid)
+            p.set("start", to_utc(p.get("start") or ""))
+            p.set("stop", to_utc(p.get("stop") or ""))
+            if infobar and cid != MESSAGES_ID and p.get("start") < infobar[2] and p.get("stop") > infobar[1]:
+                for t in p.findall("title"):
+                    t.text = f"📢 {infobar[0]} | {t.text or ''}"
             tv.append(p)
     xml = ET.tostring(tv, encoding="utf-8", xml_declaration=True)
     return gzip.compress(xml, mtime=0)
+
+
+def programme(start, stop, title, desc=""):
+    p = ET.Element("programme", {"start": stamp(start), "stop": stamp(stop)})
+    ET.SubElement(p, "title", {"lang": "he"}).text = title
+    if desc:
+        ET.SubElement(p, "desc", {"lang": "he"}).text = desc
+    return p
+
+
+def schedule(progs, now, n=6):
+    """The programme on air now and the next ones, for the status page."""
+    out = []
+    for p in sorted(progs, key=lambda e: to_utc(e.get("start") or "")):
+        try:
+            a, b = parse_stamp(p.get("start")), parse_stamp(p.get("stop"))
+        except (TypeError, ValueError):
+            continue
+        if b <= now:
+            continue
+        t = p.find("title")
+        out.append({"start": a.isoformat(), "stop": b.isoformat(),
+                    "title": (t.text or "") if t is not None else ""})
+        if len(out) >= n:
+            break
+    return out
 
 
 # -------------------------------------------------------------- iptv-org list
@@ -283,7 +399,37 @@ def load_iptv_org(url):
 
 # ------------------------------------------------------------------ the work
 
-def update(text, cfg):
+def israel_end_of_day(day):
+    """'2026-12-20' -> the UTC moment that day ends in Israel."""
+    d = dt.datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=dt.timezone.utc) + dt.timedelta(days=1)
+    return d - dt.timedelta(hours=israel_offset(d))
+
+
+def message_hash(msgs):
+    ch = msgs.get("channel") or {}
+    raw = json.dumps([ch.get("headline", ""), ch.get("text", "")], ensure_ascii=False)
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
+
+
+def infobar_window(msgs, now):
+    ib = msgs.get("infobar") or {}
+    if not ib.get("enabled") or not (ib.get("text") or "").strip():
+        return None
+    try:
+        until = israel_end_of_day(ib["until"]) if ib.get("until") else now + dt.timedelta(days=1)
+    except ValueError:
+        log(f"! infobar: bad date {ib.get('until')!r} (expected YYYY-MM-DD), using 24 hours")
+        until = now + dt.timedelta(days=1)
+    if until <= now:
+        log("infobar: expired, not shown")
+        return None
+    return ib["text"].strip(), stamp(now - dt.timedelta(hours=6)), stamp(until)
+
+
+def update(text, cfg, msgs=None, now=None):
+    """Returns dict(playlist, hard_fail, epg, status)."""
+    msgs = msgs or {}
+    now = now or dt.datetime.now(dt.timezone.utc)
     header, entries = parse_m3u(text)
     group = cfg["group"]
     log(f"Playlist: {len(entries)} entries")
@@ -302,6 +448,7 @@ def update(text, cfg):
     epg_channels = []
     ordered = []
     final_by_key = {}
+    status = []
 
     for ch in cfg["channels"]:
         pats = [re.compile(p) for p in ch["match"]]
@@ -338,6 +485,8 @@ def update(text, cfg):
             entry.attrs["tvg-name"], entry.title = name, name
         elif not entry.url:
             log(f"[{ch['key']}] ! no working stream, skipped")
+            status.append({"key": ch["key"], "name": ch["name"], "kind": "tv", "ok": False,
+                           "missing": True, "priority": bool(ch.get("priority"))})
             continue
         else:
             log(f"[{ch['key']}] ! nothing reachable from here, keeping current URL")
@@ -348,6 +497,10 @@ def update(text, cfg):
         # Our own fixed EPG id, so the playlist never changes when an EPG source does.
         sid = f"{ch['key']}.il"
         entry.attrs["tvg-id"] = sid
+        if ch.get("chno"):
+            entry.attrs["tvg-chno"] = str(ch["chno"])
+        # The EPG is in UTC; tell players that read this attribute not to shift it.
+        entry.attrs["tvg-shift"] = "0"
         src, cid, progs = pick_epg(epg, ch.get("epg", []))
         if progs:
             epg_channels.append((sid, ch["name"], entry.attrs.get("tvg-logo", ""), progs))
@@ -357,6 +510,11 @@ def update(text, cfg):
         entry.attrs["group-title"] = group
         ordered.append(entry)
         final_by_key[ch["key"]] = (ch, entry)
+        status.append({"key": ch["key"], "name": ch["name"], "kind": "tv", "ok": bool(best),
+                       "height": best["height"] if best else None, "chno": ch.get("chno"),
+                       "logo": entry.attrs.get("tvg-logo", ""), "priority": bool(ch.get("priority")),
+                       "epg": len(progs), "schedule": schedule(progs, now),
+                       "watch": bool(ch.get("streams"))})
 
     # Israeli channels that are not in channels.json: upgrade to FHD when possible
     for e in israel:
@@ -372,6 +530,7 @@ def update(text, cfg):
         src, cid, progs = pick_epg(epg, [tid]) if tid else (None, None, [])
         if progs:
             epg_channels.append((tid, e.title, e.attrs.get("tvg-logo", ""), progs))
+            e.attrs["tvg-shift"] = "0"
         ordered.append(e)
 
     # Split-screen group: the same channels in a lighter rendition (e.g. 720p), because
@@ -403,12 +562,63 @@ def update(text, cfg):
                 continue
             e = Entry(f'#EXTINF:-1 tvg-name="{name}" group-title="{mv_group}",{name}', [], url)
             e.attrs = {"tvg-name": name, "tvg-id": full.attrs.get("tvg-id", ""),
-                       "tvg-logo": full.attrs.get("tvg-logo", ""), "group-title": mv_group}
+                       "tvg-logo": full.attrs.get("tvg-logo", ""), "group-title": mv_group,
+                       "tvg-shift": "0"}
             e._orig = None  # always render from attrs
             mv_entries.append(e)
 
-    others = [e for e in entries if e.attrs.get("group-title") not in (group, mv_group)]
-    final = others[:insert_at] + ordered + mv_entries + others[insert_at:]
+    # Radio group: audio-only stations, checked like the TV channels.
+    rd = cfg.get("radio") or {}
+    rd_group = rd.get("group")
+    rd_entries = []
+    if rd_group:
+        old_rd = {e.title: e for e in entries if e.attrs.get("group-title") == rd_group}
+        for st in rd.get("stations", []):
+            url = None
+            for u in st.get("streams", []):
+                ok, code = audio_ok(u)
+                log(f"[radio] {st['key']}: {'OK' if ok else f'HTTP {code}'} {u}")
+                if ok:
+                    url = u
+                    break
+            if not url and st["name"] in old_rd:
+                url = old_rd[st["name"]].url
+                log(f"[radio] {st['key']}: ! not reachable, keeping previous URL")
+            status.append({"key": st["key"], "name": st["name"], "kind": "radio", "ok": bool(url),
+                           "logo": st.get("logo", ""), "watch": True})
+            if not url:
+                log(f"[radio] {st['key']}: ! no working stream, skipped")
+                continue
+            e = Entry(f'#EXTINF:-1 tvg-name="{st["name"]}",{st["name"]}', [], url)
+            e.attrs = {"tvg-name": st["name"], "tvg-logo": st.get("logo", ""),
+                       "group-title": rd_group, "radio": "true"}
+            e._orig = None
+            rd_entries.append(e)
+
+    # Messages channel: first in the list, a still video of the message hosted on the site.
+    mc = cfg.get("messages_channel") or {}
+    msg_entries = []
+    chm = msgs.get("channel") or {}
+    if mc and chm.get("enabled"):
+        label = (msgs.get("group_label") or "").strip()
+        mgroup = f"📢 {label}" if label else mc.get("group", "📢 הודעות")
+        url = f"{cfg['site_url'].rstrip('/')}/message.mp4?v={message_hash(msgs)}"
+        e = Entry(f'#EXTINF:-1 tvg-name="{mc["name"]}",{mc["name"]}', [], url)
+        e.attrs = {"tvg-name": mc["name"], "tvg-id": MESSAGES_ID, "tvg-chno": str(mc.get("chno", 1)),
+                   "tvg-logo": mc.get("logo", ""), "group-title": mgroup, "tvg-shift": "0"}
+        e._orig = None
+        msg_entries.append(e)
+        headline = (chm.get("headline") or "").strip() or mc["name"]
+        day0 = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=12)
+        progs = [programme(day0 + dt.timedelta(hours=6 * i), day0 + dt.timedelta(hours=6 * (i + 1)),
+                           headline, (chm.get("text") or "").strip()) for i in range(4 * 15)]
+        epg_channels.insert(0, (MESSAGES_ID, mc["name"], mc.get("logo", ""), progs))
+        log(f"[messages] {mgroup}: {headline}")
+
+    own_groups = {group, mv_group, rd_group} | {e.attrs["group-title"] for e in msg_entries}
+    old_msg_groups = {e.attrs.get("group-title") for e in entries if e.attrs.get("tvg-id") == MESSAGES_ID}
+    others = [e for e in entries if e.attrs.get("group-title") not in own_groups | old_msg_groups]
+    final = msg_entries + others[:insert_at] + ordered + mv_entries + rd_entries + others[insert_at:]
 
     if len(final) < len(entries) * 0.9:
         raise SystemExit(f"Refusing to write: {len(final)} entries vs {len(entries)} before")
@@ -419,8 +629,12 @@ def update(text, cfg):
     # Fail loudly only when a main channel is down and its own URL is really gone (not geo-blocked).
     hard_fail = [ch["key"] for ch in problems if ch.get("priority")
                  and verified > 0]  # other channels worked, so this one is truly broken
-    epg_bytes = build_epg(epg_channels) if epg_channels else None
-    return out, hard_fail, epg_bytes
+    ib = infobar_window(msgs, now)
+    if ib:
+        log(f"[infobar] '{ib[0]}' until {ib[2]}")
+    epg_bytes = build_epg(epg_channels, ib) if epg_channels else None
+    return {"playlist": out, "hard_fail": hard_fail, "epg": epg_bytes, "status": status,
+            "infobar": ib, "updated": now.isoformat()}
 
 
 # ------------------------------------------------------------------- Dropbox
@@ -471,6 +685,9 @@ def main():
     ap.add_argument("--dropbox", action="store_true")
     ap.add_argument("--epg-out", help="where to write the generated epg.xml.gz")
     ap.add_argument("--config", default=os.path.join(HERE, "channels.json"))
+    ap.add_argument("--messages", default=os.path.join(HERE, "messages.json"))
+    ap.add_argument("--site-out", help="folder for the status page and the messages video")
+    ap.add_argument("--no-video", action="store_true", help="skip the messages video (preview)")
     args = ap.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
@@ -484,7 +701,12 @@ def main():
         with open(args.inp, encoding="utf-8-sig") as f:
             old = f.read()
 
-    new, hard_fail, epg_bytes = update(old, cfg)
+    msgs = {}
+    if os.path.exists(args.messages):
+        with open(args.messages, encoding="utf-8") as f:
+            msgs = json.load(f)
+    res = update(old, cfg, msgs)
+    new, hard_fail, epg_bytes = res["playlist"], res["hard_fail"], res["epg"]
 
     if epg_bytes and args.epg_out:
         os.makedirs(os.path.dirname(os.path.abspath(args.epg_out)), exist_ok=True)
@@ -493,6 +715,11 @@ def main():
         log(f"EPG written: {args.epg_out} ({len(epg_bytes)//1024} KB)")
     elif not epg_bytes:
         log("! No EPG data from any source - the published EPG is left as it was")
+
+    if args.site_out:
+        import site_builder  # needs Pillow (and ffmpeg for the video)
+        site_builder.build(args.site_out, cfg, msgs, res, video=not args.no_video)
+        log(f"Site written: {args.site_out}")
 
     if new.strip() == old.replace("\r\n", "\n").strip():
         log("No changes.")

@@ -1,0 +1,17 @@
+{
+  "name": "israel-plus-preview",
+  "displayName": "עידן פלוס: תצוגה מקדימה",
+  "description": "כפתור בשורת הסטטוס שמציג את הפלייליסט, ההודעות ולוח השידורים לפני פריסה",
+  "version": "1.1.0",
+  "publisher": "albilia",
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Other"],
+  "activationEvents": ["workspaceContains:preview.py", "onUri"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "israelPlus.preview", "title": "עידן פלוס: תצוגה מקדימה" }
+    ]
+  }
+}

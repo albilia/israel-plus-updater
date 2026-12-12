@@ -2,6 +2,7 @@
   "group": "עידן פלוס 📺 | ישראל",
   "dropbox_path": "/israel plus.m3u",
   "epg_public_url": "https://raw.githubusercontent.com/albilia/israel-plus-updater/epg/epg.xml.gz",
+  "site_url": "https://albilia.github.io/israel-plus-updater",
   "epg_sources": [
     "https://epgshare01.online/epgshare01/epg_ripper_IL1.xml.gz",
     "https://www.open-epg.com/files/israel.xml.gz",
@@ -19,10 +20,128 @@
     ],
     "target_height": 540
   },
+  "radio": {
+    "group": "רדיו 🎙️ | ישראל",
+    "stations": [
+      {
+        "key": "kan_bet",
+        "name": "כאן ב",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_BET.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_bet.png?v=1"
+      },
+      {
+        "key": "kan_gimel",
+        "name": "כאן גימל",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_GIMMEL.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_gimel.png?v=1"
+      },
+      {
+        "key": "kan_88",
+        "name": "כאן 88",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_88.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_88.png?v=1"
+      },
+      {
+        "key": "kan_tarbut",
+        "name": "כאן תרבות",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_TARBUT.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_tarbut.png?v=1"
+      },
+      {
+        "key": "kan_moreshet",
+        "name": "כאן מורשת",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_MORESHET.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_moreshet.png?v=1"
+      },
+      {
+        "key": "kan_reka",
+        "name": "כאן רקע",
+        "streams": [
+          "https://playerservices.streamtheworld.com/api/livestream-redirect/KAN_REKA.mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kan_reka.png?v=1"
+      },
+      {
+        "key": "glglz",
+        "name": "גלגלצ",
+        "streams": [
+          "https://glzwizzlv.bynetcdn.com/glglz_mp3",
+          "https://glzicylv01.bynetcdn.com/glglz_mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_glglz.png?v=1"
+      },
+      {
+        "key": "glz",
+        "name": "גלי צה\"ל",
+        "streams": [
+          "https://glzwizzlv.bynetcdn.com/glz_mp3"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_glz.png?v=1"
+      },
+      {
+        "key": "fm103",
+        "name": "103FM",
+        "streams": [
+          "https://cdn.cybercdn.live/103FM/Live/icecast.audio"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_fm103.png?v=1"
+      },
+      {
+        "key": "eco99",
+        "name": "eco99fm",
+        "streams": [
+          "https://eco01.livecdn.biz/ecolive/99fm_aac/icecast.audio"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_eco99.png?v=1"
+      },
+      {
+        "key": "fm102",
+        "name": "רדיו תל אביב 102FM",
+        "streams": [
+          "https://102.livecdn.biz/102fm_aac"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_fm102.png?v=1",
+        "logo_text": "102FM"
+      },
+      {
+        "key": "radios100",
+        "name": "רדיוס 100FM",
+        "streams": [
+          "https://cdn.cybercdn.live/Radios_100FM/Audio/icecast.audio"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_radios100.png?v=1"
+      },
+      {
+        "key": "kolrega",
+        "name": "קול רגע",
+        "streams": [
+          "https://cdn.cybercdn.live/Kol_Rega/Live_Audio/icecast.audio"
+        ],
+        "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/radio_kolrega.png?v=1"
+      }
+    ]
+  },
+  "messages_channel": {
+    "name": "הודעות",
+    "group": "📢 הודעות",
+    "chno": 1,
+    "logo": "https://raw.githubusercontent.com/albilia/israel-plus-updater/main/logos/messages.png?v=1"
+  },
   "channels": [
     {
       "key": "kan11",
       "name": "כאן 11",
+      "chno": 11,
       "priority": true,
       "match": [
         "(?i)^kan ?11",
@@ -47,6 +166,7 @@
     {
       "key": "keshet12",
       "name": "קשת 12",
+      "chno": 12,
       "priority": true,
       "match": [
         "^קשת ?12",
@@ -70,6 +190,7 @@
     {
       "key": "reshet13",
       "name": "רשת 13",
+      "chno": 13,
       "priority": true,
       "match": [
         "(?i)^reshet ?13",
@@ -93,6 +214,7 @@
     {
       "key": "now14",
       "name": "ערוץ 14",
+      "chno": 14,
       "priority": true,
       "match": [
         "^ערוץ 14",
@@ -117,6 +239,7 @@
     {
       "key": "i24",
       "name": "i24NEWS ערוץ 15",
+      "chno": 15,
       "priority": true,
       "match": [
         "(?i)^i24"
@@ -136,6 +259,7 @@
     {
       "key": "ch24",
       "name": "ערוץ 24",
+      "chno": 24,
       "match": [
         "^ערוץ 24"
       ],
@@ -153,6 +277,7 @@
     {
       "key": "knesset",
       "name": "ערוץ הכנסת",
+      "chno": 99,
       "match": [
         "^ערוץ הכנסת"
       ],
@@ -173,6 +298,7 @@
     {
       "key": "kan_edu",
       "name": "כאן חינוכית 23",
+      "chno": 23,
       "match": [
         "חינוכית"
       ],
@@ -194,6 +320,7 @@
     {
       "key": "makan33",
       "name": "מכאן 33",
+      "chno": 33,
       "match": [
         "^ערוץ 33",
         "^מכאן"

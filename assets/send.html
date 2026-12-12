@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>הודעות לצופים · עידן פלוס</title>
+<style>
+:root { --bg:#0b1220; --card:#131c2e; --line:#24324d; --text:#e8eef8; --dim:#93a3bd; --acc:#4fa8ff; --warn:#ffd76a; --bad:#ff6b6b; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui,"Segoe UI",Arial,sans-serif; }
+main { max-width:1100px; margin:0 auto; padding:24px 16px 60px; }
+h1 { font-size:24px; margin:0 0 4px; }
+.sub { color:var(--dim); margin:0 0 22px; }
+.grid { display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:22px; align-items:start; }
+@media (max-width:860px) { .grid { grid-template-columns:1fr; } }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; margin-bottom:20px; }
+h2 { font-size:15px; margin:0 0 12px; }
+label { display:block; font-size:14px; color:var(--dim); margin:12px 0 5px; }
+label.check { display:flex; gap:10px; align-items:center; color:var(--text); font-size:16px; margin-top:4px; }
+label.check input { width:20px; height:20px; }
+input[type=text], input[type=date], textarea { width:100%; font:inherit; padding:9px 11px; border-radius:8px;
+  background:#0d1525; color:var(--text); border:1px solid var(--line); }
+textarea { min-height:130px; resize:vertical; }
+input:focus, textarea:focus { outline:2px solid var(--acc); border-color:transparent; }
+.hint { color:var(--dim); font-size:13px; margin-top:4px; }
+fieldset { border:0; padding:0; margin:0; } fieldset:disabled { opacity:.45; }
+hr { border:0; border-top:1px solid var(--line); margin:18px 0 14px; }
+button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:13px 20px; cursor:pointer;
+  background:var(--acc); color:#04121f; width:100%; font-size:17px; }
+button:disabled { opacity:.5; cursor:default; }
+.err { color:var(--bad); font-size:14px; margin-top:10px; min-height:1em; }
+
+/* TV previews */
+.tv { position:relative; aspect-ratio:16/9; border:8px solid #1b1d22; border-radius:12px; overflow:hidden;
+  box-shadow:0 10px 30px #0007; container-type:inline-size; margin-bottom:8px; }
+.msgscreen { position:absolute; inset:0; background:linear-gradient(#091a34,#123a6b); padding:11cqw 7.3cqw 0; }
+.msgscreen .tag { display:flex; align-items:center; gap:1.4cqw; color:#8cc8ff; font-weight:700; font-size:3.3cqw; position:absolute; top:6.2cqw; inset-inline-end:auto; }
+.msgscreen .tag i { width:1.35cqw; height:4.8cqw; background:#4facff; border-radius:.4cqw; display:block; }
+.msgscreen h3 { margin:3.2cqw 0 1.6cqw; font-size:5cqw; line-height:1.3; font-weight:800; color:#fff; }
+.msgscreen p { margin:0; font-size:2.9cqw; line-height:1.5; color:#dce8f8; white-space:pre-line;
+  max-height:30cqw; overflow:hidden; }
+.msgscreen .foot { position:absolute; inset-inline:7.3cqw; bottom:2.6cqw; border-top:1px solid #3c6496;
+  padding-top:1cqw; color:#8caad2; font-size:2.1cqw; font-weight:500; }
+.off { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--dim);
+  background:#070a12; font-size:3cqw; }
+.screen { position:absolute; inset:0; background:radial-gradient(ellipse at 50% 40%,#1d2b44,#070a12 75%); }
+.screen img { position:absolute; width:22%; inset-inline-start:39%; top:22%; opacity:.18; }
+.infobar { position:absolute; inset-inline:4%; bottom:6%; background:#0c1526f0; border:1px solid #ffffff1f;
+  border-radius:1.2cqw; padding:2.2cqw 2.6cqw; display:flex; gap:2.6cqw; align-items:center; font-size:2.1cqw; }
+.infobar .lg { width:10cqw; aspect-ratio:1; background:#ffffff14; border-radius:1cqw; flex:none; display:flex; align-items:center; justify-content:center; }
+.infobar .lg img { width:78%; height:78%; object-fit:contain; }
+.infobar .txt { flex:1; min-width:0; }
+.infobar .ch { font-weight:700; font-size:1.2em; } .infobar .ch b { color:#7fc0ff; margin-inline-end:.5em; }
+.infobar .now { margin-top:.2em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.infobar .now.msg { color:var(--warn); }
+.infobar .prog { height:.45cqw; background:#ffffff26; border-radius:1px; margin:.5em 0 .35em; overflow:hidden; }
+.infobar .prog i { display:block; height:100%; background:var(--acc); }
+.infobar .nx { color:#a9b6cc; font-size:.9em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cap { color:var(--dim); font-size:13px; margin:0 0 18px; }
+.steps { color:var(--dim); font-size:14px; margin:14px 0 0; padding-inline-start:20px; }
+.steps li { margin:4px 0; }
+.list { background:#0d1525; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:15px; }
+.list div { padding:4px 0; } .list .g { color:var(--dim); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+<h1>הודעות לצופים · עידן פלוס</h1>
+<p class="sub">כותבים, רואים איך זה ייראה בטלוויזיה, ושולחים. שום דבר לא משתנה אצל הצופים לפני השליחה.</p>
+
+<div class="grid">
+  <div>
+    <div class="card">
+      <label class="check"><input type="checkbox" id="chOn"> ערוץ הודעות בראש רשימת הערוצים</label>
+      <fieldset id="chSet">
+        <label for="headline">כותרת</label>
+        <input type="text" id="headline" maxlength="80">
+        <label for="text">תוכן ההודעה</label>
+        <textarea id="text" maxlength="1200"></textarea>
+        <label for="glabel">שם הקבוצה ברשימת הערוצים (לא חובה)</label>
+        <input type="text" id="glabel" maxlength="40" placeholder="הודעות">
+      </fieldset>
+      <hr>
+      <label class="check"><input type="checkbox" id="ibOn"> הודעה קצרה בפס המידע של כל הערוצים</label>
+      <fieldset id="ibSet">
+        <label for="ibText">טקסט קצר (עדיף עד 40 תווים)</label>
+        <input type="text" id="ibText" maxlength="80">
+        <label for="ibUntil">להציג עד (כולל)</label>
+        <input type="date" id="ibUntil">
+      </fieldset>
+      <hr>
+      <button id="send">שלח לצופים</button>
+      <div class="err" id="err"></div>
+      <ol class="steps">
+        <li>תיפתח גיטהאב עם ההודעה מוכנה (צריך להיות מחובר לחשבון שלך).</li>
+        <li>לוחצים שם על הכפתור הירוק <b>Create</b>.</li>
+        <li>תוך כ-3 דקות ההודעה מופיעה אצל כל הצופים.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div>
+    <h2>ערוץ ההודעות</h2>
+    <div class="tv" id="tvMsg"></div>
+    <p class="cap">זה המסך שהצופה רואה כשהוא נכנס לערוץ "הודעות".</p>
+    <h2>פס המידע כשעוברים ערוץ</h2>
+    <div class="tv" id="tvBar"></div>
+    <p class="cap" id="barCap"></p>
+    <h2>ראש רשימת הערוצים</h2>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+</main>
+
+<script>
+const REPO = "albilia/israel-plus-updater";
+const $ = id => document.getElementById(id);
+const tz = { timeZone: "Asia/Jerusalem" };
+const hm = d => new Date(d).toLocaleTimeString("he-IL", { ...tz, hour: "2-digit", minute: "2-digit" });
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+let sample = null;
+
+function read() {
+  return {
+    channel: { enabled: $("chOn").checked, headline: $("headline").value.trim(), text: $("text").value.trim() },
+    infobar: { enabled: $("ibOn").checked, text: $("ibText").value.trim(), until: $("ibUntil").value },
+    group_label: $("glabel").value.trim()
+  };
+}
+function fill(m) {
+  const ch = m.channel || {}, ib = m.infobar || {};
+  $("chOn").checked = !!ch.enabled; $("headline").value = ch.headline || ""; $("text").value = ch.text || "";
+  $("glabel").value = m.group_label || "";
+  $("ibOn").checked = !!ib.enabled; $("ibText").value = ib.text || ""; $("ibUntil").value = ib.until || "";
+}
+
+function render() {
+  const m = read();
+  $("chSet").disabled = !m.channel.enabled; $("ibSet").disabled = !m.infobar.enabled;
+  $("tvMsg").innerHTML = m.channel.enabled
+    ? `<div class="msgscreen"><div class="tag"><i></i>הודעה</div><h3>${esc(m.channel.headline || "הודעות")}</h3>
+       <p>${esc(m.channel.text)}</p><div class="foot">עידן פלוס</div></div>`
+    : `<div class="off">ערוץ ההודעות כבוי ולא יופיע ברשימה</div>`;
+
+  const c = sample || { name: "כאן 11", chno: 11, logo: "", schedule: [] };
+  const now = Date.now();
+  const sch = (c.schedule || []).filter(p => new Date(p.stop) > now);
+  const cur = sch[0], nxt = sch[1];
+  const end = m.infobar.until ? new Date(m.infobar.until + "T23:59:59+02:00") : null;
+  const on = m.infobar.enabled && m.infobar.text && (!end || end > now);
+  let title = cur ? cur.title : "שם התוכנית";
+  if (on) title = `📢 ${m.infobar.text} | ${title}`;
+  const pct = cur ? Math.max(0, Math.min(100, (now - new Date(cur.start)) / (new Date(cur.stop) - new Date(cur.start)) * 100)) : 40;
+  $("tvBar").innerHTML = `<div class="screen">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : ""}</div>
+    <div class="infobar"><div class="lg">${c.logo ? `<img src="${esc(c.logo)}" alt="">` : ""}</div>
+      <div class="txt"><div class="ch"><b>${esc(c.chno ?? "")}</b>${esc(c.name)}</div>
+        <div class="now ${on ? "msg" : ""}">${cur ? `${hm(cur.start)}–${hm(cur.stop)} · ` : ""}${esc(title)}</div>
+        <div class="prog"><i style="width:${pct}%"></i></div>
+        ${nxt ? `<div class="nx">אחר כך ${hm(nxt.start)} · ${esc(nxt.title)}</div>` : ""}</div></div>`;
+  $("barCap").textContent = on
+    ? "ההודעה מופיעה לפני שם התוכנית בכל הערוצים" + (m.infobar.until ? `, עד ${new Date(m.infobar.until).toLocaleDateString("he-IL")} כולל.` : ", למשך יממה.")
+    : m.infobar.enabled && end && end <= now ? "התאריך שבחרת כבר עבר, ולכן ההודעה לא תוצג." : "בלי הודעה: פס המידע מציג רק את שם התוכנית.";
+
+  const group = "📢 " + (m.group_label || "הודעות");
+  $("list").innerHTML = (m.channel.enabled ? `<div class="g">${esc(group)}</div><div>1 · הודעות</div>` : "")
+    + `<div class="g">עידן פלוס 📺 | ישראל</div><div>11 · כאן 11 FHD</div><div>12 · קשת 12 FHD</div><div class="g">…</div>`;
+}
+
+function body(m) {
+  const lines = ["ההודעה תישלח לצופים אחרי לחיצה על **Create** למטה.", ""];
+  if (m.channel.enabled) lines.push(`**ערוץ ההודעות:** ${m.channel.headline}`, "", m.channel.text, "");
+  else lines.push("**ערוץ ההודעות:** כבוי", "");
+  if (m.infobar.enabled) lines.push(`**פס המידע:** ${m.infobar.text}${m.infobar.until ? ` (עד ${m.infobar.until})` : ""}`, "");
+  const json = JSON.stringify(m).replace(/-->/g, "--\\u003e");
+  lines.push(`<!-- israel-plus-message ${json} -->`);
+  return lines.join("\n");
+}
+
+$("send").onclick = () => {
+  const m = read();
+  $("err").textContent = "";
+  if (m.channel.enabled && !m.channel.headline) return $("err").textContent = "כתוב כותרת להודעה.";
+  if (m.infobar.enabled && !m.infobar.text) return $("err").textContent = "כתוב טקסט לפס המידע, או בטל את הסימון.";
+  const title = "📢 הודעה לצופים" + (m.channel.enabled && m.channel.headline ? ": " + m.channel.headline : "");
+  const url = `https://github.com/${REPO}/issues/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body(m))}`;
+  window.open(url, "_blank");
+};
+document.querySelectorAll("input, textarea").forEach(el => el.addEventListener("input", render));
+
+(async () => {
+  try {
+    const r = await fetch(`https://raw.githubusercontent.com/${REPO}/main/messages.json?t=${Date.now()}`);
+    fill(await r.json());
+  } catch (e) { fill({ channel: { enabled: true } }); }
+  try {
+    const s = await (await fetch("status.json?t=" + Date.now())).json();
+    sample = s.status.find(c => c.key === "kan11") || s.status.find(c => c.kind === "tv" && c.ok);
+  } catch (e) {}
+  render();
+})();
+</script>
+</body>
+</html>

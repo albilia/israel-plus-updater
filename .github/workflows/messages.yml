@@ -1,0 +1,55 @@
+name: הודעה לצופים
+
+# The web page (send.html) opens an issue with the message. Only the repository owner's
+# issues are applied: messages.json is updated and the playlist update starts at once.
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: messages
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: ${{ contains(github.event.issue.body, 'israel-plus-message') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Only the owner may send messages
+        if: ${{ github.event.issue.user.login != github.repository_owner }}
+        run: |
+          gh issue close "$ISSUE" -R "$GITHUB_REPOSITORY" -c "רק בעל המאגר יכול לשלוח הודעות לצופים."
+          exit 1
+
+      - uses: actions/checkout@v5
+
+      - name: Write messages.json
+        id: apply
+        run: python3 apply_message.py "$GITHUB_EVENT_PATH"
+
+      - name: Save and start the update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add messages.json
+          git diff --cached --quiet || git commit -q -m "הודעה לצופים (#$ISSUE)"
+          git push -q
+          # a push made with this token does not start other workflows, so start it by name
+          gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main
+          gh issue close "$ISSUE" -R "$GITHUB_REPOSITORY" -c "✅ ההודעה נשמרה. העדכון רץ עכשיו, ותוך כ-3 דקות היא תופיע אצל הצופים.
+          דף הסטטוס: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/"
+
+      - name: Report a problem
+        if: ${{ failure() && github.event.issue.user.login == github.repository_owner }}
+        run: |
+          msg="$(cat apply_error.txt 2>/dev/null || echo 'שגיאה בעדכון. הפרטים בלשונית Actions.')"
+          gh issue comment "$ISSUE" -R "$GITHUB_REPOSITORY" -b "❌ ההודעה לא נשלחה: $msg"
