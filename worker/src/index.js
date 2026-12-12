@@ -184,7 +184,9 @@ async function channel(req, env, ctx, token, id) {
     warmLists(base, ctx);
   }
   const origin = new URL(req.url).origin;
-  const media = `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="msg",NAME="הודעות",LANGUAGE="he",DEFAULT=YES,AUTOSELECT=YES,FORCED=YES,URI="${origin}/s/${token}/${id}.m3u8"`;
+  // Not marked default or forced: iSTB then still shows the stream's info (button I) when no
+  // message is on screen, and shows a message as soon as one arrives (tested on the TV).
+  const media = `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="msg",NAME="הודעות",LANGUAGE="he",DEFAULT=NO,AUTOSELECT=NO,FORCED=NO,URI="${origin}/s/${token}/${id}.m3u8"`;
   if (e.kind === "media") {
     // A one-line master playlist: the player fetches it once from here, then reads the
     // video straight from its CDN. Only the small subtitle track comes from this server.
@@ -474,9 +476,9 @@ async function subSegment(req, env, token, id, overlayId) {
   const empty = new Response("WEBVTT\n\n", { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "no-store" } });
   const { ok } = await getViewer(env, token);
   if (!ok) return empty;
+  const q = new URL(req.url).searchParams;
   const o = (await activeOverlays(env)).find(x => x.id === overlayId);
   if (!o) return empty;
-  const q = new URL(req.url).searchParams;
   const d = Math.min(Math.max(parseFloat(q.get("d")) || 4, 0.5), 30);
   const from = Math.max(0, (Number(q.get("a")) || 0) / 1000), to = Math.min(d, (Number(q.get("b")) || d * 1000) / 1000);
   if (to <= from) return empty;
@@ -492,7 +494,7 @@ async function subSegment(req, env, token, id, overlayId) {
   const text = `<b>${o.label ? vttEscape(o.label) + " | " : ""}${vttEscape(o.text)}</b>`;
   const body = ["WEBVTT", pts !== null ? `X-TIMESTAMP-MAP=MPEGTS:${pts},LOCAL:00:00:00.000` : null, "",
     "STYLE\n::cue { font-size: 95%; }\n",
-    `${vttTime(from)} --> ${vttTime(to)} line:85% align:center size:90%`, text, ""].filter(l => l !== null).join("\n");
+    `${vttTime(from)} --> ${vttTime(to)} line:6% align:center size:90%`, text, ""].filter(l => l !== null).join("\n");
   return new Response(body, { headers: { "content-type": "text/vtt; charset=utf-8", "cache-control": "no-store" } });
 }
 
