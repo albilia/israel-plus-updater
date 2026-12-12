@@ -93,7 +93,9 @@ def parse_variants(text):
             except (IndexError, ValueError):
                 height = 0
             out.append({"uri": line, "height": height,
-                        "bw": int(attrs.get("BANDWIDTH", "0") or 0)})
+                        "bw": int(attrs.get("BANDWIDTH", "0") or 0),
+                        "codecs": attrs.get("CODECS", ""), "res": attrs.get("RESOLUTION", ""),
+                        "fps": attrs.get("FRAME-RATE", "")})
             attrs = None
     return out
 
@@ -144,7 +146,8 @@ def evaluate(url, target_height=None):
             sst, ok = media_ok(stable)
             if ok:
                 return {"ok": True, "status": 200, "url": stable, "height": v["height"],
-                        "kind": "media", "bw": v["bw"]}
+                        "kind": "media", "bw": v["bw"], "codecs": v["codecs"], "res": v["res"],
+                        "fps": v["fps"]}
         # Otherwise keep the master URL (the player picks the rendition) if it plays.
         sst, ok = media_ok(urllib.parse.urljoin(final, v["uri"]))
         if ok:
@@ -301,12 +304,58 @@ def israel_offset(t):
         return 3 if begin <= t < end else 2
 
 
-def pick_epg(sources, candidates):
-    """Programmes for one channel.
+def source_name(url):
+    return urllib.parse.urlsplit(url).netloc.replace("www.", "")
 
-    The first source (in priority order) with data is the main one. Other sources only
-    extend it past its last programme and fill in missing descriptions, so titles never
-    jump between sources."""
+
+def _norm_title(t):
+    t = (t or "").split(" - ")[0]
+    t = re.sub(r"[^\w\s]", " ", t)
+    t = re.sub(r"\s+(פרק|עונה)\s*\d+.*$", "", t)
+    return " ".join(t.split()).lower()
+
+
+def _same(a, b):
+    """Two programmes (start, stop, title) describe the same broadcast: they start within
+    5 minutes of each other, and either end within 5 minutes too (one source may name it
+    in another language) or have the same name (one may add an episode name or number)."""
+    if a is None or b is None:
+        return False
+    if abs((a[0] - b[0]).total_seconds()) > 300:
+        return False
+    if abs((a[1] - b[1]).total_seconds()) <= 300:
+        return True
+    x, y = a[2], b[2]
+    return bool(x and y) and (x in y or y in x or x.split()[0] == y.split()[0])
+
+
+def _timeline(progs):
+    out = []
+    for p in progs:
+        try:
+            out.append((parse_stamp(p.get("start")), parse_stamp(p.get("stop")),
+                        _norm_title(p.findtext("title"))))
+        except (TypeError, ValueError):
+            continue
+    return sorted(out)
+
+
+def _at(tl, t):
+    for a, b, title in tl:
+        if a <= t < b:
+            return (a, b, title)
+    return None
+
+
+def pick_epg(sources, candidates, pref=None, now=None):
+    """Programmes for one channel, plus a comparison of the sources.
+
+    The sources are compared every 10 minutes over the next 12 hours; the one that agrees
+    most with the others is the main one (on a tie, the earlier source in channels.json).
+    A source chosen in the dashboard wins while it has data. Other sources only extend the
+    main one past its last programme and fill in missing descriptions, so titles never jump
+    between sources."""
+    now = now or dt.datetime.now(dt.timezone.utc)
     found = []
     for url, progs in sources:
         for cid in candidates:
@@ -314,10 +363,47 @@ def pick_epg(sources, candidates):
                 found.append((url, cid, progs[cid]))
                 break
     if not found:
-        return None, None, []
-    url, cid, main = found[0]
+        return None, None, [], None
+    tls = [_timeline(f[2]) for f in found]
+    times = [now + dt.timedelta(minutes=10 * i) for i in range(72)]
+    scores = []
+    for i in range(len(found)):
+        sc = 0
+        for t in times:
+            mine = _at(tls[i], t)
+            sc += sum(_same(mine, _at(tls[j], t)) for j in range(len(found)) if j != i)
+        scores.append(sc)
+    auto = max(range(len(found)), key=lambda i: (scores[i], -i))
+    chosen = auto
+    if pref:
+        for i, f in enumerate(found):
+            if source_name(f[0]) == pref:
+                chosen = i
+    # what each source says is on now and next, for the dashboard
+    cmp_sources = []
+    for i, (url, cid, progs) in enumerate(found):
+        items = []
+        for p in sorted(progs, key=lambda e: to_utc(e.get("start") or "")):
+            try:
+                a, b = parse_stamp(p.get("start")), parse_stamp(p.get("stop"))
+            except (TypeError, ValueError):
+                continue
+            if b <= now:
+                continue
+            items.append({"start": a.isoformat(), "stop": b.isoformat(), "title": p.findtext("title") or ""})
+            if len(items) >= 3:
+                break
+        cmp_sources.append({"source": source_name(url), "score": scores[i], "items": items})
+    now_main = _at(tls[chosen], now)
+    agree = all(_same(now_main, _at(tls[j], now)) for j in range(len(found)) if j != chosen and _at(tls[j], now))
+    compare = {"chosen": source_name(found[chosen][0]), "auto": source_name(found[auto][0]),
+               "agree": agree, "sources": cmp_sources}
+
+    url, cid, main = found[chosen]
     main = sorted(main, key=lambda e: to_utc(e.get("start") or ""))
-    for _, _, extra in found[1:]:
+    for k, (_, _, extra) in enumerate(found):
+        if k == chosen:
+            continue
         by_start = {to_utc(e.get("start") or ""): e for e in extra}
         for p in main:
             if p.find("desc") is None:
@@ -327,7 +413,7 @@ def pick_epg(sources, candidates):
         last = to_utc(main[-1].get("stop") or "") if main else ""
         main += [e for e in sorted(extra, key=lambda e: to_utc(e.get("start") or ""))
                  if to_utc(e.get("start") or "") >= last]
-    return url, cid, main
+    return url, cid, main, compare
 
 
 def build_epg(channels, infobar=None):
@@ -429,9 +515,11 @@ def infobar_window(msgs, now):
     return ib["text"].strip(), stamp(now - dt.timedelta(hours=6)), stamp(until)
 
 
-def update(text, cfg, msgs=None, now=None):
+def update(text, cfg, msgs=None, now=None, epg_pref=None):
     """Returns dict(playlist, hard_fail, epg, status)."""
     msgs = msgs or {}
+    epg_pref = epg_pref or {}
+    epg_compare = []
     now = now or dt.datetime.now(dt.timezone.utc)
     header, entries = parse_m3u(text)
     group = cfg["group"]
@@ -507,10 +595,14 @@ def update(text, cfg, msgs=None, now=None):
             entry.attrs["tvg-chno"] = str(ch["chno"])
         # The EPG is in UTC; tell players that read this attribute not to shift it.
         entry.attrs["tvg-shift"] = "0"
-        src, cid, progs = pick_epg(epg, ch.get("epg", []))
+        src, cid, progs, cmp = pick_epg(epg, ch.get("epg", []), epg_pref.get(ch["key"]), now)
+        if cmp:
+            epg_compare.append({"key": ch["key"], "name": ch["name"], "chno": ch.get("chno"),
+                                "pref": epg_pref.get(ch["key"]) or "", **cmp})
         if progs:
             epg_channels.append((sid, ch["name"], entry.attrs.get("tvg-logo", ""), progs))
-            log(f"[{ch['key']}] EPG: {len(progs)} programmes from {cid} ({src})")
+            log(f"[{ch['key']}] EPG: {len(progs)} programmes from {cid} ({src})"
+                + ("" if cmp["agree"] else " ! sources disagree on what is on now"))
         else:
             log(f"[{ch['key']}] ! EPG: no programmes in any source")
         entry.attrs["group-title"] = group
@@ -535,7 +627,7 @@ def update(text, cfg, msgs=None, now=None):
         else:
             log(f"[other] {e.title}: not playable (HTTP {r['status']}), left as is")
         tid = e.attrs.get("tvg-id", "")
-        src, cid, progs = pick_epg(epg, [tid]) if tid else (None, None, [])
+        src, cid, progs, _ = pick_epg(epg, [tid], None, now) if tid else (None, None, [], None)
         if progs:
             epg_channels.append((tid, e.title, e.attrs.get("tvg-logo", ""), progs))
             e.attrs["tvg-shift"] = "0"
@@ -645,7 +737,7 @@ def update(text, cfg, msgs=None, now=None):
         log(f"[infobar] '{ib[0]}' until {ib[2]}")
     epg_bytes = build_epg(epg_channels, ib) if epg_channels else None
     return {"playlist": out, "hard_fail": hard_fail, "epg": epg_bytes, "status": status,
-            "infobar": ib, "updated": now.isoformat(),
+            "infobar": ib, "updated": now.isoformat(), "epg_compare": epg_compare,
             "entries": [e for e in final if e.attrs.get("tvg-id") != MESSAGES_ID]}
 
 
@@ -700,7 +792,8 @@ def server_entries(entries):
         m = e.meta or {}
         out.append({"id": hashlib.sha1(key.encode("utf-8")).hexdigest()[:10], "title": e.title,
                     "attrs": e.attrs, "url": e.url, "kind": m.get("kind", "other"),
-                    "height": m.get("height") or 0, "bw": m.get("bw") or 0})
+                    "height": m.get("height") or 0, "bw": m.get("bw") or 0,
+                    "codecs": m.get("codecs") or "", "res": m.get("res") or "", "fps": m.get("fps") or ""})
     return out
 
 
@@ -776,10 +869,12 @@ def main():
         with open(args.messages, encoding="utf-8") as f:
             msgs = json.load(f)
     synced = server_call(args.server, "/api/sync") if args.server else None
-    if synced:  # the dashboard decides the infobar and the message for everyone
+    epg_pref = {}
+    if synced:  # the dashboard decides the infobar, the message for everyone and EPG sources
         msgs = {"channel": synced["channel"], "infobar": synced["infobar"], "group_label": ""}
-        log(f"Server settings: {synced['hash']}")
-    res = update(old, cfg, msgs)
+        epg_pref = synced.get("epg_pref") or {}
+        log(f"Server settings: {synced['hash']}" + (f", EPG sources chosen: {epg_pref}" if epg_pref else ""))
+    res = update(old, cfg, msgs, epg_pref=epg_pref)
     new, hard_fail, epg_bytes = res["playlist"], res["hard_fail"], res["epg"]
 
     if epg_bytes and args.epg_out:
@@ -799,7 +894,7 @@ def main():
             "entries": server_entries(res["entries"]), "status": res["status"],
             "epg_url": cfg["epg_public_url"], "messages_channel": cfg.get("messages_channel"),
             "updated": res["updated"], "built_hash": synced["hash"] if synced else None,
-            "infobar": res["infobar"]})
+            "infobar": res["infobar"], "epg_compare": res["epg_compare"]})
         log(f"Server updated: {r}" if r else "! Server not updated")
 
     if args.site_out:

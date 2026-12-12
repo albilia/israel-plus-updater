@@ -2,7 +2,7 @@ name: עדכון רשימת ערוצים
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # every 3 hours
+    - cron: "17,47 * * * *"    # every 30 minutes (channels and programme guide)
   push:                      # a deploy from the preview applies at once
     branches: [main]
   workflow_dispatch:         # "Run workflow" button for a manual run

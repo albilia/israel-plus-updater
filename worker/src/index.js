@@ -30,6 +30,7 @@ export default {
       let m;
       if ((m = p.match(/^\/p\/([A-Za-z0-9]+)(?:\.m3u8?)?$/))) return await playlist(req, env, ctx, m[1]);
       if ((m = p.match(/^\/c\/([A-Za-z0-9]+)\/([a-f0-9]+)$/))) return await channel(req, env, ctx, m[1], m[2]);
+      if ((m = p.match(/^\/e\/([A-Za-z0-9]+)\.xml(\.gz)?$/))) return await guide(req, env, ctx, m[1]);
       if ((m = p.match(/^\/m\/([A-Za-z0-9]+)\.mp4$/))) return await messageVideo(req, env, ctx, m[1]);
       if ((m = p.match(/^\/s\/([A-Za-z0-9]+)\/([a-f0-9]+)\.m3u8$/))) return await subPlaylist(req, env, ctx, m[1], m[2]);
       if ((m = p.match(/^\/s\/([A-Za-z0-9]+)\/([a-f0-9]+)\/(\d+)\.vtt$/))) return await subSegment(req, env, m[1], m[2], Number(m[3]));
@@ -144,7 +145,9 @@ async function playlist(req, env, ctx, token) {
   const base = await getBase(env);
   if (!base) return new Response("#EXTM3U\n", { headers: { "content-type": "audio/x-mpegurl; charset=utf-8" } });
   const origin = new URL(req.url).origin;
-  const lines = [`#EXTM3U url-tvg="${base.epg_url}" x-tvg-url="${base.epg_url}"`];
+  // The guide comes through here too, so the dashboard shows when each TV last downloaded it.
+  const epg = `${origin}/e/${token}.xml.gz`;
+  const lines = [`#EXTM3U url-tvg="${epg}" x-tvg-url="${epg}"`];
 
   const msg = await messageFor(env, token);
   if (msg) {
@@ -185,10 +188,15 @@ async function channel(req, env, ctx, token, id) {
   if (e.kind === "media") {
     // A one-line master playlist: the player fetches it once from here, then reads the
     // video straight from its CDN. Only the small subtitle track comes from this server.
-    const res = e.height ? `,RESOLUTION=${Math.round(e.height * 16 / 9)}x${e.height}` : "";
+    // The same details the channel's own master gives (codecs, size, frame rate), so the
+    // player knows the stream before it starts and shows its info as before.
+    const res = /^\d+x\d+$/.test(e.res || "") ? `,RESOLUTION=${e.res}`
+      : e.height ? `,RESOLUTION=${Math.round(e.height * 16 / 9)}x${e.height}` : "";
+    const codecs = /^[\w.,]+$/.test(e.codecs || "") ? `,CODECS="${e.codecs}"` : "";
+    const fps = /^[\d.]+$/.test(e.fps || "") ? `,FRAME-RATE=${e.fps}` : "";
     const lines = ["#EXTM3U", subs ? "#EXT-X-VERSION:4" : "#EXT-X-VERSION:3"];
     if (subs) lines.push(media);
-    lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${e.bw || 3000000}${res}${subs ? ',SUBTITLES="msg"' : ""}`, e.url, "");
+    lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${e.bw || 3000000}${codecs}${res}${fps}${subs ? ',SUBTITLES="msg"' : ""},CLOSED-CAPTIONS=NONE`, e.url, "");
     return new Response(lines.join("\n"), hls);
   }
   if (e.kind === "master" && subs) {
@@ -213,6 +221,26 @@ async function channel(req, env, ctx, token, id) {
     }
   }
   return new Response(null, { status: 302, headers: { location: e.url, "cache-control": "no-store" } });
+}
+
+// The programme guide built on GitHub, through this server. Kept in memory for 2 minutes.
+let guideCache = { at: 0, url: "", body: null };
+async function guide(req, env, ctx, token) {
+  const [{ v, ok, why }, base] = await Promise.all([getViewer(env, token), getBase(env)]);
+  if (!ok) return denied(why);
+  if (!base || !base.epg_url) return new Response("No guide yet", { status: 503 });
+  if (!guideCache.body || guideCache.url !== base.epg_url || Date.now() - guideCache.at > 120000) {
+    const r = await fetch(base.epg_url, { headers: { "user-agent": "Mozilla/5.0" }, cf: { cacheTtl: 60 } });
+    if (!r.ok) {
+      if (!guideCache.body) return new Response(null, { status: 302, headers: { location: base.epg_url } });
+    } else guideCache = { at: Date.now(), url: base.epg_url, body: await r.arrayBuffer() };
+  }
+  if (req.method !== "HEAD" && (!v.epg_at || now() - v.epg_at > 60)) {
+    v.epg_at = now();
+    ctx.waitUntil(env.DB.prepare("UPDATE viewers SET epg_at = ? WHERE id = ?").bind(v.epg_at, v.id).run().catch(() => {}));
+  }
+  return new Response(req.method === "HEAD" ? null : guideCache.body, {
+    headers: { "content-type": "application/gzip", "cache-control": "no-store" } });
 }
 
 async function fetchText(url) {
@@ -523,11 +551,17 @@ async function epgInputs(env) {
   const all = await env.DB.prepare(
     "SELECT headline, text FROM messages WHERE active = 1 AND target = 'all' AND (expires_at IS NULL OR expires_at > ?) ORDER BY created_at DESC LIMIT 1")
     .bind(now()).first();
+  let pref = {};
+  try { pref = JSON.parse(s.epg_pref || "{}") || {}; } catch {}
   const data = {
     infobar: { enabled: s.infobar_enabled === "1", text: s.infobar_text || "", until: s.infobar_until || "" },
     channel: all ? { enabled: true, headline: all.headline, text: all.text } : { enabled: false },
+    epg_pref: pref,
   };
-  data.hash = (await sha256hex(JSON.stringify([data.infobar, data.channel]))).slice(0, 20);
+  // An EPG source choice only counts once one is made, so older builds are not "dirty".
+  const parts = [data.infobar, data.channel];
+  if (Object.keys(pref).length) parts.push(pref);
+  data.hash = (await sha256hex(JSON.stringify(parts))).slice(0, 20);
   return data;
 }
 
@@ -550,6 +584,7 @@ async function ingest(req, env) {
   }));
   await env.KV.put("status", JSON.stringify({ status: body.status, updated: body.updated, infobar: body.infobar || null }));
   if (body.built_hash) await env.KV.put("built_hash", body.built_hash);
+  if (Array.isArray(body.epg_compare)) await env.KV.put("epgcmp", JSON.stringify({ updated: body.updated, channels: body.epg_compare }));
   // keep 30 days of activity
   await env.DB.prepare("DELETE FROM events WHERE ts < ?").bind(now() - 30 * 86400).run();
   baseCache = { at: 0, data: null };
@@ -593,16 +628,17 @@ async function adminApi(req, env, path) {
   let m;
 
   if (path === "state" && method === "GET") {
-    const [status, viewers, messages, targets, s, base] = await Promise.all([
+    const [status, viewers, messages, targets, s, base, epgcmp] = await Promise.all([
       env.KV.get("status", "json"),
       env.DB.prepare("SELECT * FROM viewers ORDER BY created_at DESC").all(),
       env.DB.prepare("SELECT id, created_at, target, headline, text, group_label, expires_at, active FROM messages WHERE active = 1 ORDER BY created_at DESC").all(),
       env.DB.prepare("SELECT message_id, viewer_id FROM message_targets").all(),
       settings(env),
       getBase(env),
+      env.KV.get("epgcmp", "json"),
     ]);
     return json({
-      now: now(), status, settings: s, viewers: viewers.results,
+      now: now(), status, settings: s, viewers: viewers.results, epgcmp,
       messages: messages.results.map(x => ({ ...x, viewers: targets.results.filter(t => t.message_id === x.id).map(t => t.viewer_id) })),
       dirty: await isDirty(env), playlist_updated: base && base.updated,
       overlays: (await activeOverlays(env)).filter(o => o.ends_at > now()).map(o => ({ ...o, viewers: [...o.viewers] })),
@@ -692,10 +728,16 @@ async function adminApi(req, env, path) {
 
   if (path === "settings" && method === "POST") {
     const b = await req.json();
-    const keep = ["infobar_enabled", "infobar_text", "infobar_until"];
+    const keep = ["infobar_enabled", "infobar_text", "infobar_until", "epg_pref"];
+    if ("epg_pref" in b) {
+      const clean = {};
+      for (const [k, val] of Object.entries(b.epg_pref || {}))
+        if (/^[a-z0-9_]{1,30}$/.test(k) && /^[a-z0-9.-]{1,60}$/.test(String(val))) clean[k] = String(val);
+      b.epg_pref = JSON.stringify(clean);
+    }
     await env.DB.batch(keep.filter(k => k in b).map(k =>
       env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-        .bind(k, String(b[k]).slice(0, 120))));
+        .bind(k, String(b[k]).slice(0, k === "epg_pref" ? 2000 : 120))));
     return json({ ok: true, dirty: await isDirty(env) });
   }
 

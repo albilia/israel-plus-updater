@@ -83,6 +83,11 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
 .meter { height:8px; background:#22314d; border-radius:4px; overflow:hidden; margin:6px 0 2px; }
 .meter i { display:block; height:100%; background:var(--ok); }
 .live { color:var(--ok); font-weight:600; }
+.gch{border-top:1px solid var(--line,#e5e7eb);padding:12px 0}
+.gch .bar{display:flex;gap:10px;align-items:center;margin-bottom:6px}
+.gtab{width:100%;border-collapse:collapse;margin-bottom:6px}
+.gtab td,.gtab th{padding:5px 6px;text-align:right;vertical-align:top}
+.gtab tr.mainsrc td{background:rgba(34,197,94,.08)}
 </style>
 </head>
 <body>
@@ -103,6 +108,7 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
     <nav id="tabs">
       <button data-tab="channels" class="on">ערוצים</button>
       <button data-tab="viewers">צופים <span class="count" id="cViewers"></span></button>
+      <button data-tab="guide">לוח שידורים <span class="count" id="cGuide"></span></button>
       <button data-tab="messages">הודעות</button>
       <button data-tab="links">קישורים</button>
     </nav>
@@ -122,6 +128,16 @@ canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border
         <h2>מי צופה</h2>
         <p class="hint" style="margin-top:-6px">השרת רואה מתי כל צופה פותח את הפלייליסט ומתי הוא עובר ערוץ, לא כל שנייה של צפייה. לחיצה על צופה מציגה את הפעילות שלו.</p>
         <div id="viewerList"></div>
+      </div>
+    </section>
+
+    <!-- programme guide -->
+    <section data-pane="guide" hidden>
+      <p class="sub" id="guideUpdated"></p>
+      <div class="card">
+        <h2>מה כל מקור אומר שמשודר עכשיו</h2>
+        <p class="hint" style="margin-top:-6px">לוח השידורים נבנה משלושה מקורות. בכל עדכון, כל חצי שעה, המערכת משווה ביניהם על פני 12 השעות הקרובות ובוחרת לכל ערוץ את המקור שהכי מסכים עם האחרים. ערוץ שבו המקורות חלוקים לגבי מה שמשודר עכשיו מסומן באדום. אם בטלוויזיה רואים שמקור מסוים צודק, בוחרים אותו לערוץ הזה, והבחירה תיכנס ללוח תוך כ־10 דקות.</p>
+        <div id="guideList"></div>
       </div>
     </section>
 
@@ -265,7 +281,7 @@ $("tabs").onclick = e => {
 async function load() {
   S = await api("state");
   show("app");
-  renderChannels(); renderViewers(); renderLinks(); renderMessages(); renderOverlays(); fillInfobar();
+  renderChannels(); renderViewers(); renderLinks(); renderMessages(); renderOverlays(); fillInfobar(); renderGuide();
   const tab = location.hash.slice(1);
   if (tab) document.querySelector(`#tabs [data-tab="${tab}"]`)?.click();
 }
@@ -283,7 +299,7 @@ function renderUsage() {
 function renderChannels() {
   renderUsage();
   const st = S.status;
-  if (!st) { $("updated").textContent = "עוד לא התקבלה בדיקה מהענן. היא רצה כל 3 שעות."; $("tv").innerHTML = ""; return; }
+  if (!st) { $("updated").textContent = "עוד לא התקבלה בדיקה מהענן. היא רצה כל חצי שעה."; $("tv").innerHTML = ""; return; }
   $("updated").textContent = "בדיקה אחרונה: " + new Date(st.updated).toLocaleString("he-IL", { ...tz, dateStyle: "full", timeStyle: "short" });
   const now = Date.now();
   const tv = st.status.filter(c => c.kind === "tv" && !c.missing);
@@ -300,6 +316,42 @@ function renderChannels() {
   }).join("");
   $("updated").textContent += ` · ${okN} מתוך ${tv.length} ערוצים עובדים`;
   $("radio").innerHTML = st.status.filter(c => c.kind === "radio").map(c => `<div><span class="dot ${c.ok ? "ok" : "bad"}"></span>${esc(c.name)}</div>`).join("");
+}
+
+// ---------------------------------------------------------------- programme guide
+const srcLabel = { "epgshare01.online": "EPGShare", "open-epg.com": "Open-EPG", "iptv-epg.org": "IPTV-EPG" };
+function renderGuide() {
+  const g = S.epgcmp;
+  if (!g) { $("guideUpdated").textContent = "ההשוואה תופיע אחרי העדכון הבא בענן."; $("guideList").innerHTML = ""; return; }
+  $("guideUpdated").textContent = "השוואה אחרונה: " + new Date(g.updated).toLocaleString("he-IL", { ...tz, dateStyle: "full", timeStyle: "short" });
+  const now = Date.now();
+  const chans = g.channels.filter(c => c.sources.length > 1 || c.pref);
+  $("cGuide").textContent = chans.filter(c => !c.agree).length || "";
+  $("guideList").innerHTML = chans.map(c => {
+    const rows = c.sources.map(src => {
+      const items = src.items.filter(p => new Date(p.stop) > now), cur = items[0], nxt = items[1];
+      const main = src.source === c.chosen;
+      return `<tr${main ? ' class="mainsrc"' : ""}>
+        <td style="white-space:nowrap"><label><input type="radio" name="g_${c.key}" value="${esc(src.source)}" ${c.pref === src.source ? "checked" : ""}> ${esc(srcLabel[src.source] || src.source)}</label>${main ? ' <span class="chip ok">בשימוש</span>' : ""}</td>
+        <td>${cur ? `<span class="time">${hm(cur.start)}–${hm(cur.stop)}</span>${esc(cur.title)}` : '<span class="sub">אין מידע</span>'}</td>
+        <td class="sub">${nxt ? `<span class="time">${hm(nxt.start)}</span>${esc(nxt.title)}` : ""}</td></tr>`;
+    }).join("");
+    return `<div class="gch" data-key="${c.key}">
+      <div class="bar"><b>${c.chno ? c.chno + " · " : ""}${esc(c.name)}</b>
+        ${c.agree ? '<span class="chip ok">המקורות מסכימים</span>' : '<span class="chip bad">המקורות חלוקים</span>'}</div>
+      <table class="gtab"><tr><th>מקור</th><th>עכשיו</th><th>אחר כך</th></tr>${rows}</table>
+      <label class="sub"><input type="radio" name="g_${c.key}" value="" ${c.pref ? "" : "checked"}> בחירה אוטומטית (כרגע: ${esc(srcLabel[c.auto] || c.auto)})</label>
+    </div>`;
+  }).join("") + `<button class="primary" id="guideSave" style="margin-top:12px">שמור בחירת מקורות</button>`;
+  $("guideSave").onclick = async () => {
+    const pref = {};
+    document.querySelectorAll("#guideList .gch").forEach(el => {
+      const v = el.querySelector("input:checked")?.value;
+      if (v) pref[el.dataset.key] = v;
+    });
+    await api("settings", { method: "POST", body: JSON.stringify({ epg_pref: pref }) });
+    toast("נשמר. הלוח ייבנה מחדש תוך כ־10 דקות, והטלוויזיות יקבלו אותו בהורדה הבאה שלהן.");
+  };
 }
 
 // ---------------------------------------------------------------- viewers
@@ -321,6 +373,7 @@ function renderViewers() {
       <div class="who"><div class="name">${esc(v.name)} ${cls === "bad" ? `<span class="chip bad">${label}</span>` : ""}</div>
         <div class="sub">${what}</div>
         ${v.last_place ? `<div class="sub">${esc(v.last_place)}${v.last_ip ? " · " + esc(v.last_ip) : ""}</div>` : ""}
+        ${v.last_seen ? `<div class="sub">לוח שידורים: ${v.epg_at ? "הורד לטלוויזיה " + ago(v.epg_at) : "הטלוויזיה עוד לא הורידה אותו דרך הקישור האישי"}</div>` : ""}
         <div class="events" hidden></div></div></div>`;
   }).join("");
   $("viewerList").querySelectorAll(".viewer").forEach(el => el.onclick = async () => {

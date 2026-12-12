@@ -40,3 +40,6 @@ CREATE TABLE IF NOT EXISTS overlay_targets (
 );
 -- requests counted by the server itself, per UTC day (Cloudflare's free quota resets at 00:00 UTC)
 CREATE TABLE IF NOT EXISTS usage (day TEXT PRIMARY KEY, requests INTEGER NOT NULL DEFAULT 0);
+
+-- when the viewer's TV last downloaded the programme guide
+ALTER TABLE viewers ADD COLUMN epg_at INTEGER;
