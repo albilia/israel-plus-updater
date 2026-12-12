@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ישראל פלוס · ניהול</title>
+<style>
+@font-face { font-family: Rubik; src: url(/Rubik.ttf) format("truetype"); font-weight: 300 900; }
+:root { --bg:#0b1220; --card:#131c2e; --card2:#0f1727; --line:#24324d; --text:#e8eef8; --dim:#93a3bd;
+  --acc:#4fa8ff; --ok:#3ecf8e; --bad:#ff6b6b; --warn:#ffd76a; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 Rubik, system-ui, "Segoe UI", Arial, sans-serif; }
+button { font:inherit; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; background:#22314d; color:var(--text); }
+button.primary { background:var(--acc); color:#04121f; font-weight:600; }
+button.danger { background:#4a1f26; color:#ffb3b3; }
+button.small { padding:4px 10px; font-size:13px; }
+button:disabled { opacity:.5; cursor:default; }
+input[type=text], input[type=date], input[type=password], textarea, select {
+  width:100%; font:inherit; padding:8px 10px; border-radius:8px; background:var(--card2); color:var(--text); border:1px solid var(--line); }
+textarea { min-height:120px; resize:vertical; }
+input:focus, textarea:focus { outline:2px solid var(--acc); border-color:transparent; }
+label { display:block; color:var(--dim); font-size:13px; margin:12px 0 4px; }
+label.check { display:flex; gap:8px; align-items:center; color:var(--text); font-size:15px; }
+.hint { color:var(--dim); font-size:13px; }
+
+/* login */
+#login { max-width:340px; margin:14vh auto; padding:0 16px; }
+#login h1 { font-size:22px; margin:0 0 18px; }
+
+/* shell */
+header { position:sticky; top:0; z-index:5; background:#0b1220ee; backdrop-filter:blur(6px); border-bottom:1px solid var(--line); }
+.bar { max-width:1150px; margin:0 auto; padding:10px 16px 0; display:flex; align-items:center; gap:14px; }
+.bar h1 { font-size:17px; margin:0; flex:1; white-space:nowrap; }
+nav { max-width:1150px; margin:0 auto; padding:0 10px; display:flex; gap:4px; overflow-x:auto; }
+nav button { background:none; border-radius:0; padding:12px 14px; color:var(--dim); border-bottom:2px solid transparent; white-space:nowrap; }
+nav button.on { color:var(--text); border-bottom-color:var(--acc); font-weight:600; }
+nav .count { font-size:12px; background:#22314d; border-radius:10px; padding:0 7px; margin-inline-start:6px; }
+main { max-width:1150px; margin:0 auto; padding:20px 16px 80px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:18px; }
+h2 { font-size:15px; margin:0 0 12px; }
+.row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+.grid2 { display:grid; grid-template-columns:minmax(300px,420px) 1fr; gap:18px; align-items:start; }
+@media (max-width:860px) { .grid2 { grid-template-columns:1fr; } }
+table { width:100%; border-collapse:collapse; }
+td, th { padding:9px 8px; border-top:1px solid var(--line); text-align:start; vertical-align:middle; }
+th { color:var(--dim); font-weight:500; font-size:13px; border-top:0; }
+.dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-inline-end:7px; }
+.ok { background:var(--ok); } .bad { background:var(--bad); } .idle { background:#5b6b86; } .warnbg { background:var(--warn); }
+.chip { font-size:12px; border-radius:6px; padding:1px 8px; border:1px solid var(--line); color:var(--dim); white-space:nowrap; }
+.chip.ok { background:none; border-color:var(--ok); color:var(--ok); } .chip.bad { background:none; border-color:var(--bad); color:var(--bad); }
+.q { font-size:11px; color:var(--acc); border:1px solid #2b4a75; border-radius:5px; padding:0 6px; margin-inline-start:6px; }
+.logo { width:34px; height:34px; object-fit:contain; background:#1d2940; border-radius:7px; padding:3px; }
+.now { color:#cdd8ea; } .sub { color:var(--dim); font-size:13px; }
+.time { color:var(--dim); font-variant-numeric:tabular-nums; margin-inline-end:6px; }
+.radio { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:8px; }
+.radio div { background:var(--card2); border:1px solid var(--line); border-radius:9px; padding:9px 12px; }
+.link { direction:ltr; font-family:ui-monospace,Consolas,monospace; font-size:13px; background:var(--card2); border:1px solid var(--line);
+  border-radius:6px; padding:3px 8px; word-break:break-all; display:inline-block; }
+.viewer { display:flex; gap:12px; align-items:flex-start; padding:12px 4px; border-top:1px solid var(--line); cursor:pointer; }
+.viewer:first-child { border-top:0; }
+.viewer .who { flex:1; min-width:0; }
+.viewer .name { font-weight:600; }
+.events { margin:6px 0 0; padding:10px 12px; background:var(--card2); border-radius:8px; font-size:13px; max-height:280px; overflow:auto; }
+.events div { padding:3px 0; }
+canvas.preview { width:100%; aspect-ratio:16/9; border:8px solid #1b1d22; border-radius:12px; display:block; background:#000; }
+.picker { max-height:200px; overflow:auto; background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+.picker label { margin:6px 0; }
+.toast { position:fixed; bottom:20px; inset-inline:0; margin:auto; width:max-content; max-width:90vw; background:#1d2b44;
+  border:1px solid var(--line); padding:10px 18px; border-radius:10px; box-shadow:0 8px 24px #0008; display:none; z-index:20; }
+.toast.show { display:block; }
+.progress { height:6px; background:#22314d; border-radius:3px; overflow:hidden; margin-top:10px; display:none; }
+.progress i { display:block; height:100%; width:0; background:var(--acc); transition:width .2s; }
+.empty { color:var(--dim); padding:14px 4px; }
+.msgitem { padding:10px 0; border-top:1px solid var(--line); display:flex; gap:10px; align-items:flex-start; }
+.msgitem:first-child { border-top:0; }
+.msgitem div { flex:1; }
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <h1>ישראל פלוס · ניהול</h1>
+  <form id="loginForm">
+    <label for="pw">סיסמה</label>
+    <input type="password" id="pw" autocomplete="current-password" autofocus>
+    <div class="row" style="margin-top:14px"><button class="primary" style="width:100%">כניסה</button></div>
+    <div class="hint" id="loginErr" style="color:var(--bad);margin-top:10px"></div>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div class="bar"><h1>ישראל פלוס · ניהול</h1><a href="/admin/logout" class="hint">יציאה</a></div>
+    <nav id="tabs">
+      <button data-tab="channels" class="on">ערוצים</button>
+      <button data-tab="viewers">צופים <span class="count" id="cViewers"></span></button>
+      <button data-tab="messages">הודעות</button>
+      <button data-tab="links">קישורים</button>
+    </nav>
+  </header>
+  <main>
+    <!-- channels -->
+    <section data-pane="channels">
+      <p class="sub" id="updated"></p>
+      <div class="card"><h2>ערוצי טלוויזיה</h2><table id="tv"></table></div>
+      <div class="card"><h2>רדיו</h2><div class="radio" id="radio"></div></div>
+    </section>
+
+    <!-- viewers -->
+    <section data-pane="viewers" hidden>
+      <div class="card">
+        <h2>מי צופה</h2>
+        <p class="hint" style="margin-top:-6px">השרת רואה מתי כל צופה פותח את הפלייליסט ומתי הוא עובר ערוץ, לא כל שנייה של צפייה. לחיצה על צופה מציגה את הפעילות שלו.</p>
+        <div id="viewerList"></div>
+      </div>
+    </section>
+
+    <!-- messages -->
+    <section data-pane="messages" hidden>
+      <div class="grid2">
+        <div>
+          <div class="card">
+            <h2>הודעה חדשה</h2>
+            <label>למי לשלוח</label>
+            <label class="check"><input type="radio" name="target" value="all" checked> כל הצופים</label>
+            <label class="check"><input type="radio" name="target" value="some"> צופים מסוימים</label>
+            <div class="picker" id="picker" hidden></div>
+            <label for="mHead">כותרת</label>
+            <input type="text" id="mHead" maxlength="80">
+            <label for="mText">תוכן ההודעה</label>
+            <textarea id="mText" maxlength="1200"></textarea>
+            <label for="mGroup">שם הקבוצה ברשימת הערוצים (לא חובה)</label>
+            <input type="text" id="mGroup" maxlength="40" placeholder="הודעות">
+            <label for="mUntil">להסיר אוטומטית אחרי (לא חובה)</label>
+            <input type="date" id="mUntil">
+            <div class="row" style="margin-top:16px"><button class="primary" id="mSend" style="flex:1">שלח</button></div>
+            <div class="progress" id="mProg"><i></i></div>
+            <div class="hint" id="mStatus" style="margin-top:8px"></div>
+          </div>
+          <div class="card">
+            <h2>הודעה קצרה בפס המידע (לכל הצופים)</h2>
+            <label class="check"><input type="checkbox" id="ibOn"> להציג לפני שם התוכנית בכל הערוצים</label>
+            <label for="ibText">טקסט קצר (עדיף עד 40 תווים)</label>
+            <input type="text" id="ibText" maxlength="80">
+            <label for="ibUntil">עד תאריך (כולל)</label>
+            <input type="date" id="ibUntil">
+            <div class="row" style="margin-top:14px"><button id="ibSave">שמור</button><span class="hint" id="ibStatus"></span></div>
+            <p class="hint">נכנס ללוח השידורים תוך כ־10 דקות. הצופים יראו אותו כשהאפליקציה שלהם תרענן את לוח השידורים (בדרך כלל כשפותחים אותה).</p>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h2>כך זה ייראה בערוץ ההודעות</h2>
+            <canvas class="preview" id="canvas" width="1280" height="720"></canvas>
+            <p class="hint">הצופה רואה את ההודעה כשהוא נכנס לערוץ "הודעות". הערוץ מופיע ראשון ברשימה רק למי שיש לו הודעה.</p>
+          </div>
+          <div class="card">
+            <h2>הודעות פעילות</h2>
+            <div id="msgList"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- links -->
+    <section data-pane="links" hidden>
+      <div class="card">
+        <h2>קישור חדש לצופה</h2>
+        <div class="row">
+          <div style="flex:2;min-width:180px"><label for="lName">שם הצופה</label><input type="text" id="lName" maxlength="60" placeholder="למשל: סלון אצל אבא"></div>
+          <div style="flex:1;min-width:150px"><label for="lUntil">בתוקף עד (ריק = קבוע)</label><input type="date" id="lUntil"></div>
+        </div>
+        <div class="row" style="margin-top:14px"><button class="primary" id="lCreate">צור קישור</button></div>
+        <div id="lNew" style="margin-top:12px"></div>
+      </div>
+      <div class="card"><h2>כל הקישורים</h2><table id="linkTable"></table></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const tz = { timeZone: "Asia/Jerusalem" };
+const hm = d => new Date(d).toLocaleTimeString("he-IL", { ...tz, hour: "2-digit", minute: "2-digit" });
+const dateOf = sec => new Date(sec * 1000).toLocaleDateString("he-IL", tz);
+const dtOf = sec => new Date(sec * 1000).toLocaleString("he-IL", { ...tz, dateStyle: "short", timeStyle: "short" });
+// a date picked in the form means "until the end of that day in Israel"
+const endOfDay = d => d ? Math.floor(new Date(d + "T23:59:59+02:00").getTime() / 1000) : null;
+const toDateInput = sec => sec ? new Date(sec * 1000).toLocaleDateString("en-CA", tz) : "";
+let S = null;
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove("show"), 3500); }
+async function api(path, opt = {}) {
+  const r = await fetch("/admin/api/" + path, { ...opt, headers: opt.body && !(opt.body instanceof FormData) ? { "content-type": "application/json" } : {} });
+  if (r.status === 401) { show("login"); throw new Error("login"); }
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  return r.json();
+}
+function ago(sec) {
+  const d = S.now - sec;
+  if (d < 60) return "עכשיו";
+  if (d < 3600) return `לפני ${Math.floor(d / 60)} דק׳`;
+  if (d < 86400) return `לפני ${Math.floor(d / 3600)} שע׳`;
+  return `לפני ${Math.floor(d / 86400)} ימים`;
+}
+const linkOf = id => `${location.origin}/p/${id}.m3u`;
+function viewerState(v) {
+  if (v.revoked) return ["bad", "מבוטל"];
+  if (v.expires_at && v.expires_at < S.now) return ["bad", "פג תוקף"];
+  return ["ok", v.expires_at ? `עד ${dateOf(v.expires_at)}` : "קבוע"];
+}
+
+// ---------------------------------------------------------------- login/tabs
+function show(which) { $("login").hidden = which !== "login"; $("app").hidden = which !== "app"; }
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  $("loginErr").textContent = "";
+  const r = await fetch("/admin/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("pw").value }) });
+  if (r.ok) { $("pw").value = ""; await load(); } else $("loginErr").textContent = "סיסמה שגויה";
+};
+$("tabs").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("[data-pane]").forEach(p => p.hidden = p.dataset.pane !== b.dataset.tab);
+  location.hash = b.dataset.tab;
+};
+
+async function load() {
+  S = await api("state");
+  show("app");
+  renderChannels(); renderViewers(); renderLinks(); renderMessages(); fillInfobar();
+  const tab = location.hash.slice(1);
+  if (tab) document.querySelector(`#tabs [data-tab="${tab}"]`)?.click();
+}
+setInterval(() => { if (!$("app").hidden && document.visibilityState === "visible") api("state").then(s => { S = s; renderChannels(); renderViewers(); }).catch(() => {}); }, 60000);
+
+// ---------------------------------------------------------------- channels
+function renderChannels() {
+  const st = S.status;
+  if (!st) { $("updated").textContent = "עוד לא התקבלה בדיקה מהענן. היא רצה כל 3 שעות."; $("tv").innerHTML = ""; return; }
+  $("updated").textContent = "בדיקה אחרונה: " + new Date(st.updated).toLocaleString("he-IL", { ...tz, dateStyle: "full", timeStyle: "short" });
+  const now = Date.now();
+  const tv = st.status.filter(c => c.kind === "tv" && !c.missing);
+  const okN = tv.filter(c => c.ok).length;
+  $("tv").innerHTML = `<tr><th></th><th></th><th>ערוץ</th><th>משודר עכשיו</th></tr>` + tv.map(c => {
+    const sch = (c.schedule || []).filter(p => new Date(p.stop) > now), cur = sch[0], nxt = sch[1];
+    const q = c.height >= 1080 ? "FHD" : c.height >= 720 ? "HD" : "";
+    const why = c.ok ? "" : `<div class="sub">${c.watch ? "לא מנגן בבדיקה" : "אין מקור ידוע לשידור"}</div>`;
+    return `<tr><td class="sub" style="width:30px">${c.chno ?? ""}</td>
+      <td style="width:44px">${c.logo ? `<img class="logo" src="${esc(c.logo)}" alt="">` : ""}</td>
+      <td><span class="dot ${c.ok ? "ok" : "bad"}"></span><b>${esc(c.name)}</b>${q ? `<span class="q">${q}</span>` : ""}${why}</td>
+      <td>${cur ? `<div class="now"><span class="time">${hm(cur.start)}</span>${esc(cur.title)}</div>` : `<div class="sub">אין לוח שידורים</div>`}
+          ${nxt ? `<div class="sub"><span class="time">${hm(nxt.start)}</span>${esc(nxt.title)}</div>` : ""}</td></tr>`;
+  }).join("");
+  $("updated").textContent += ` · ${okN} מתוך ${tv.length} ערוצים עובדים`;
+  $("radio").innerHTML = st.status.filter(c => c.kind === "radio").map(c => `<div><span class="dot ${c.ok ? "ok" : "bad"}"></span>${esc(c.name)}</div>`).join("");
+}
+
+// ---------------------------------------------------------------- viewers
+const kindText = { playlist: "פתח את הפלייליסט", channel: "עבר לערוץ", message: "צפה בהודעה" };
+function renderViewers() {
+  const vs = [...S.viewers].sort((a, b) => (b.last_seen || 0) - (a.last_seen || 0));
+  const recent = vs.filter(v => v.last_seen && S.now - v.last_seen < 4 * 3600).length;
+  $("cViewers").textContent = recent || "";
+  if (!vs.length) { $("viewerList").innerHTML = `<div class="empty">עוד אין צופים. יוצרים קישור אישי בלשונית "קישורים".</div>`; return; }
+  $("viewerList").innerHTML = vs.map(v => {
+    const d = v.last_seen ? S.now - v.last_seen : null;
+    const dot = d === null ? "idle" : d < 900 ? "ok" : d < 4 * 3600 ? "warnbg" : "idle";
+    const what = v.last_seen ? `${kindText[v.last_kind] || ""}${v.last_channel ? ": " + esc(v.last_channel) : ""} · ${ago(v.last_seen)}` : "עוד לא השתמש בקישור";
+    const [cls, label] = viewerState(v);
+    return `<div class="viewer" data-id="${v.id}">
+      <span class="dot ${dot}" style="margin-top:7px"></span>
+      <div class="who"><div class="name">${esc(v.name)} ${cls === "bad" ? `<span class="chip bad">${label}</span>` : ""}</div>
+        <div class="sub">${what}</div>
+        ${v.last_place ? `<div class="sub">${esc(v.last_place)}${v.last_ip ? " · " + esc(v.last_ip) : ""}</div>` : ""}
+        <div class="events" hidden></div></div></div>`;
+  }).join("");
+  $("viewerList").querySelectorAll(".viewer").forEach(el => el.onclick = async () => {
+    const box = el.querySelector(".events");
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false; box.textContent = "טוען…";
+    const ev = await api("events?viewer=" + el.dataset.id);
+    box.innerHTML = ev.length ? ev.map(e => `<div><span class="time">${dtOf(e.ts)}</span>${kindText[e.kind] || e.kind}${e.channel ? ": " + esc(e.channel) : ""}${e.place ? ` <span class="sub">(${esc(e.place)})</span>` : ""}</div>`).join("") : "אין פעילות עדיין.";
+  });
+}
+
+// ---------------------------------------------------------------- links
+function shareText(v) {
+  return `הקישור האישי שלך לערוצים של ישראל פלוס:\n${linkOf(v.id)}\nמדביקים אותו באפליקציה במקום הקישור הקודם.` + (v.expires_at ? `\nבתוקף עד ${dateOf(v.expires_at)}.` : "");
+}
+function renderLinks() {
+  const vs = S.viewers;
+  $("linkTable").innerHTML = vs.length ? `<tr><th>צופה</th><th>קישור</th><th>תוקף</th><th></th></tr>` + vs.map(v => {
+    const [cls, label] = viewerState(v);
+    return `<tr data-id="${v.id}"><td><b>${esc(v.name)}</b></td>
+      <td><span class="link">${esc(linkOf(v.id))}</span></td>
+      <td><span class="chip ${cls}">${label}</span></td>
+      <td><div class="row" style="justify-content:flex-end">
+        <button class="small" data-a="copy">העתק</button>
+        <button class="small" data-a="wa">וואטסאפ</button>
+        <button class="small" data-a="date">שנה תוקף</button>
+        <button class="small" data-a="toggle">${v.revoked ? "הפעל" : "בטל"}</button>
+        <button class="small danger" data-a="del">מחק</button></div></td></tr>`;
+  }).join("") : `<tr><td class="empty">עוד אין קישורים.</td></tr>`;
+}
+$("linkTable").onclick = async e => {
+  const b = e.target.closest("button[data-a]"); if (!b) return;
+  const id = b.closest("tr").dataset.id, v = S.viewers.find(x => x.id === id);
+  if (b.dataset.a === "copy") { await navigator.clipboard.writeText(linkOf(id)); toast("הקישור הועתק"); return; }
+  if (b.dataset.a === "wa") { window.open("https://wa.me/?text=" + encodeURIComponent(shareText(v)), "_blank"); return; }
+  if (b.dataset.a === "date") {
+    const d = prompt("בתוקף עד (YYYY-MM-DD). השאר ריק לקישור קבוע:", toDateInput(v.expires_at));
+    if (d === null) return;
+    if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) return toast("תאריך לא תקין");
+    await api("viewers/" + id, { method: "PATCH", body: JSON.stringify({ expires_at: endOfDay(d) }) });
+  }
+  if (b.dataset.a === "toggle") await api("viewers/" + id, { method: "PATCH", body: JSON.stringify({ revoked: !v.revoked }) });
+  if (b.dataset.a === "del") {
+    if (!confirm(`למחוק את הקישור של "${v.name}"? הצופה יפסיק לקבל ערוצים, וההיסטוריה שלו תימחק.`)) return;
+    await api("viewers/" + id, { method: "DELETE" });
+  }
+  await load(); toast("נשמר");
+};
+$("lCreate").onclick = async () => {
+  const name = $("lName").value.trim();
+  if (!name) return toast("כתוב שם לצופה");
+  const { id } = await api("viewers", { method: "POST", body: JSON.stringify({ name, expires_at: endOfDay($("lUntil").value) }) });
+  $("lName").value = ""; $("lUntil").value = "";
+  await load();
+  const v = S.viewers.find(x => x.id === id);
+  $("lNew").innerHTML = `<div class="hint">הקישור של ${esc(v.name)}:</div><div class="row" style="margin-top:6px">
+    <span class="link">${esc(linkOf(id))}</span><button class="small" id="nc">העתק</button><button class="small" id="nw">שלח בוואטסאפ</button></div>`;
+  $("nc").onclick = async () => { await navigator.clipboard.writeText(linkOf(id)); toast("הקישור הועתק"); };
+  $("nw").onclick = () => window.open("https://wa.me/?text=" + encodeURIComponent(shareText(v)), "_blank");
+};
+
+// ---------------------------------------------------------------- messages
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+function wrap(text, font, width) {
+  ctx.font = font;
+  const out = [];
+  for (const para of text.split("\n")) {
+    if (!para.trim()) { out.push(""); continue; }
+    let cur = "";
+    for (const w of para.trim().split(/\s+/)) {
+      const t = cur ? cur + " " + w : w;
+      if (cur && ctx.measureText(t).width > width) { out.push(cur); cur = w; } else cur = t;
+    }
+    out.push(cur);
+  }
+  return out;
+}
+function draw() {
+  const W = 1280, H = 720, R = W - 94, L = 94;
+  const g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#091a34"); g.addColorStop(1, "#123a6b");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  ctx.direction = "rtl"; ctx.textAlign = "right"; ctx.textBaseline = "top";
+  ctx.fillStyle = "#4facff"; ctx.beginPath(); ctx.roundRect(R - 17, 79, 17, 61, 5); ctx.fill();
+  ctx.fillStyle = "#8cc8ff"; ctx.font = "700 43px Rubik"; ctx.fillText("הודעה", R - 33, 84);
+  let y = 186;
+  const hf = "800 64px Rubik";
+  for (const line of wrap($("mHead").value.trim() || "הודעה לצופים", hf, R - L)) { ctx.font = hf; ctx.fillStyle = "#fff"; ctx.fillText(line, R, y); y += 83; }
+  y += 20;
+  const bf = "400 37px Rubik";
+  for (const line of wrap($("mText").value.trim(), bf, R - L)) {
+    ctx.font = bf; ctx.fillStyle = "#dce8f8";
+    if (y > H - 110) { ctx.fillText("…", R, y); break; }
+    ctx.fillText(line, R, y); y += 56;
+  }
+  ctx.strokeStyle = "#3c6496"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(L, H - 73); ctx.lineTo(R, H - 73); ctx.stroke();
+  ctx.fillStyle = "#8caad2"; ctx.font = "500 27px Rubik"; ctx.fillText("ישראל פלוס", R, H - 58);
+}
+document.fonts.load("800 64px Rubik").then(draw); draw();
+["mHead", "mText"].forEach(id => $(id).addEventListener("input", draw));
+document.querySelectorAll('input[name=target]').forEach(r => r.onchange = () => { $("picker").hidden = r.value !== "some" || !r.checked; });
+
+function renderMessages() {
+  const active = S.viewers.filter(v => !v.revoked && !(v.expires_at && v.expires_at < S.now));
+  $("picker").innerHTML = active.length ? active.map(v => `<label class="check"><input type="checkbox" value="${v.id}"> ${esc(v.name)}</label>`).join("")
+    : `<div class="hint">אין צופים פעילים. יוצרים קישור בלשונית "קישורים".</div>`;
+  const names = id => (S.viewers.find(v => v.id === id) || {}).name || "צופה שנמחק";
+  $("msgList").innerHTML = S.messages.length ? S.messages.map(m => `<div class="msgitem"><div>
+      <b>${esc(m.headline || "(בלי כותרת)")}</b>
+      <div class="sub">${m.target === "all" ? "לכל הצופים" : "ל: " + m.viewers.map(names).map(esc).join(", ")} · נשלחה ${dtOf(m.created_at)}${m.expires_at ? " · עד " + dateOf(m.expires_at) : ""}</div></div>
+      <button class="small danger" data-del="${m.id}">הסר</button></div>`).join("")
+    : `<div class="empty">אין הודעות פעילות. ערוץ ההודעות לא מופיע אצל הצופים.</div>`;
+  $("msgList").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("להסיר את ההודעה? היא תיעלם מערוץ ההודעות.")) return;
+    await api("messages/" + b.dataset.del, { method: "DELETE" }); await load(); toast("ההודעה הוסרה");
+  });
+}
+
+// The video is made right here in the browser from the canvas: no server needed for it.
+async function makeVideo(onProgress) {
+  const mb = await import("/mediabunny.min.mjs");
+  if (!(await mb.canEncodeVideo("avc", { width: 1280, height: 720 }))) throw new Error("הדפדפן הזה לא יודע ליצור וידאו. נסה Chrome או Safari מעודכן.");
+  const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
+  const video = new mb.CanvasSource(canvas, { codec: "avc", bitrate: 1_000_000, keyFrameInterval: 4 });
+  output.addVideoTrack(video, { frameRate: 5 });
+  let audio = null;
+  if (await mb.canEncodeAudio("aac").catch(() => false)) {
+    audio = new mb.AudioBufferSource({ codec: "aac", bitrate: 64000 });
+    output.addAudioTrack(audio);
+  }
+  await output.start();
+  draw();
+  const secs = 180, fps = 5;
+  for (let i = 0; i < secs * fps; i++) {
+    await video.add(i / fps, 1 / fps);
+    if (i % 25 === 0) onProgress(i / (secs * fps) * 0.9);
+  }
+  if (audio) {
+    const chunk = new AudioBuffer({ length: 48000 * 10, numberOfChannels: 2, sampleRate: 48000 });
+    for (let s = 0; s < secs; s += 10) await audio.add(chunk);
+  }
+  await output.finalize();
+  return new Blob([output.target.buffer], { type: "video/mp4" });
+}
+
+$("mSend").onclick = async () => {
+  const target = document.querySelector('input[name=target]:checked').value;
+  const viewers = [...$("picker").querySelectorAll("input:checked")].map(x => x.value);
+  if (!$("mHead").value.trim()) return toast("כתוב כותרת");
+  if (target === "some" && !viewers.length) return toast("בחר לפחות צופה אחד");
+  $("mSend").disabled = true; $("mProg").style.display = "block";
+  const bar = $("mProg").firstElementChild;
+  try {
+    $("mStatus").textContent = "יוצר את הווידאו…";
+    const blob = await makeVideo(p => bar.style.width = Math.round(p * 100) + "%");
+    $("mStatus").textContent = "שולח…";
+    const fd = new FormData();
+    fd.append("meta", JSON.stringify({ target, viewers, headline: $("mHead").value.trim(), text: $("mText").value.trim(),
+      group_label: $("mGroup").value.trim(), expires_at: endOfDay($("mUntil").value) }));
+    fd.append("video", blob, "message.mp4");
+    await api("messages", { method: "POST", body: fd });
+    bar.style.width = "100%";
+    $("mStatus").textContent = "נשלח. ערוץ ההודעות יופיע אצל הצופים בפעם הבאה שהאפליקציה תרענן את הפלייליסט, וההודעה מוצגת מיד למי שנכנס לערוץ.";
+    $("mHead").value = $("mText").value = $("mGroup").value = $("mUntil").value = ""; draw();
+    await load();
+  } catch (e) {
+    $("mStatus").textContent = "השליחה נכשלה: " + e.message;
+  } finally {
+    $("mSend").disabled = false; setTimeout(() => { $("mProg").style.display = "none"; bar.style.width = "0"; }, 1500);
+  }
+};
+
+function fillInfobar() {
+  const s = S.settings || {};
+  $("ibOn").checked = s.infobar_enabled === "1"; $("ibText").value = s.infobar_text || ""; $("ibUntil").value = s.infobar_until || "";
+  $("ibStatus").textContent = S.dirty ? "ממתין לעדכון לוח השידורים…" : "";
+}
+$("ibSave").onclick = async () => {
+  if ($("ibOn").checked && !$("ibText").value.trim()) return toast("כתוב טקסט, או בטל את הסימון");
+  const r = await api("settings", { method: "POST", body: JSON.stringify({
+    infobar_enabled: $("ibOn").checked ? "1" : "0", infobar_text: $("ibText").value.trim(), infobar_until: $("ibUntil").value }) });
+  $("ibStatus").textContent = r.dirty ? "נשמר. נכנס ללוח השידורים תוך כ־10 דקות." : "נשמר.";
+};
+
+load().catch(e => { if (e.message !== "login") { show("login"); $("loginErr").textContent = "שגיאה: " + e.message; } });
+</script>
+</body>
+</html>

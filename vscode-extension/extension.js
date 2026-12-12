@@ -17,7 +17,7 @@ function root() {
 function activate(context) {
   const item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
   item.text = "$(broadcast) תצוגה מקדימה";
-  item.tooltip = "עידן פלוס: לראות את השינויים לפני שהם מגיעים לצופים";
+  item.tooltip = "ישראל פלוס: לראות את השינויים לפני שהם מגיעים לצופים";
   item.command = "israelPlus.preview";
   item.show();
   context.subscriptions.push(item,
@@ -90,11 +90,11 @@ async function deploy(note) {
 
 function openPanel(context) {
   if (!root()) {
-    vscode.window.showErrorMessage("לא נמצאה תיקיית עידן פלוס (preview.py) בחלון הזה.");
+    vscode.window.showErrorMessage("לא נמצאה תיקיית ישראל פלוס (preview.py) בחלון הזה.");
     return;
   }
   if (panel) { panel.reveal(); return; }
-  panel = vscode.window.createWebviewPanel("israelPlusPreview", "תצוגה מקדימה · עידן פלוס",
+  panel = vscode.window.createWebviewPanel("israelPlusPreview", "תצוגה מקדימה · ישראל פלוס",
     vscode.ViewColumn.Active, {
       enableScripts: true, retainContextWhenHidden: true,
       localResourceRoots: [vscode.Uri.file(path.join(root(), "preview"))]

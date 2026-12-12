@@ -1,5 +1,8 @@
 {
-  "group": "עידן פלוס 📺 | ישראל",
+  "group": "ישראל פלוס 📺 | ישראל",
+  "old_groups": [
+    "עידן פלוס 📺 | ישראל"
+  ],
   "dropbox_path": "/israel plus.m3u",
   "epg_public_url": "https://raw.githubusercontent.com/albilia/israel-plus-updater/epg/epg.xml.gz",
   "site_url": "https://albilia.github.io/israel-plus-updater",

@@ -1,0 +1,25 @@
+name: בדיקת שינויים מהדשבורד
+
+# Every 10 minutes: if the infobar or the message for everyone changed in the dashboard,
+# run the update now so the EPG carries it (otherwise it waits for the 3-hourly run).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Start the update if the dashboard changed
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          dirty=$(curl -fsS https://tv.israel-plus.workers.dev/api/dirty | python3 -c "import json,sys; print(json.load(sys.stdin)['dirty'])" || echo False)
+          running=$(gh run list -R "$GITHUB_REPOSITORY" -w update.yml --json status -q '[.[] | select(.status != "completed")] | length')
+          echo "dirty=$dirty running=$running"
+          if [ "$dirty" = "True" ] && [ "$running" = "0" ]; then gh workflow run update.yml -R "$GITHUB_REPOSITORY" --ref main; fi

@@ -108,7 +108,7 @@ def message_image(path, msgs, cfg):
         rtl(d, y, line, bf, (220, 232, 248), right)
         y += 84
     d.line((left, H - 110, right, H - 110), fill=(60, 100, 150), width=2)
-    rtl(d, H - 90, "עידן פלוס", font(40, "Medium"), (140, 170, 210), right)
+    rtl(d, H - 90, "ישראל פלוס", font(40, "Medium"), (140, 170, 210), right)
     img.save(path, optimize=True)
 
 
@@ -169,7 +169,7 @@ PAGE = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>עידן פלוס · מצב הערוצים</title>
+<title>ישראל פלוס · מצב הערוצים</title>
 <style>
 :root { --bg:#0b1220; --card:#131c2e; --line:#22304a; --text:#e8eef8; --dim:#93a3bd; --ok:#3ecf8e; --bad:#ff6b6b; --acc:#4fa8ff; }
 * { box-sizing:border-box; }
@@ -200,7 +200,7 @@ footer { color:var(--dim); font-size:13px; margin-top:30px; }
 </head>
 <body>
 <main>
-<h1>עידן פלוס · מצב הערוצים</h1>
+<h1>ישראל פלוס · מצב הערוצים</h1>
 <p class="sub" id="updated"></p>
 <div id="msg"></div>
 <h3>ערוצי טלוויזיה</h3>
@@ -254,15 +254,10 @@ def site_data(cfg, msgs, res):
 
 def build(out, cfg, msgs, res, video=True):
     os.makedirs(out, exist_ok=True)
+    # The status page and the messages page now live in the private dashboard (worker/).
+    # Only the messages video stays here, for viewers still on the shared Dropbox link.
     data = site_data(cfg, msgs, res)
-    with open(os.path.join(out, "status.json"), "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
-    with open(os.path.join(out, "index.html"), "w", encoding="utf-8") as f:
-        f.write(page)
     open(os.path.join(out, ".nojekyll"), "w").close()
-    # the page for writing messages from any device (sends through a GitHub issue)
-    shutil.copy(os.path.join(HERE, "assets", "send.html"), os.path.join(out, "send.html"))
     if (msgs.get("channel") or {}).get("enabled"):
         png = os.path.join(out, "message.png")
         message_image(png, msgs, cfg)

@@ -1,0 +1,13 @@
+{
+  "name": "tv",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./public" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "israel-plus", "database_id": "b0e86822-d42c-4821-9f2a-bdeae7d20f93" }
+  ],
+  "kv_namespaces": [
+    { "binding": "KV", "id": "98b0f75c6bb34e7f9c730b837df95c0c" }
+  ],
+  "observability": { "enabled": true }
+}

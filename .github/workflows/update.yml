@@ -10,8 +10,8 @@ on:
 permissions:
   contents: write            # to publish the EPG and the site on the "epg" branch
   issues: write              # alerts.py: an issue (and an e-mail) when a channel goes down
-  pages: write               # the status page and the messages video on GitHub Pages
-  id-token: write
+  pages: write               # the messages video for the shared Dropbox playlist
+  id-token: write            # GitHub OIDC: the Pages deploy, and signing in to the server
 
 concurrency:
   group: update-playlist
@@ -40,12 +40,13 @@ jobs:
           DROPBOX_PATH: ${{ vars.DROPBOX_PATH }}
           # optional: an Israeli proxy, only if the streams turn out to be geo-blocked from GitHub
           HTTPS_PROXY: ${{ secrets.HTTPS_PROXY }}
-        run: python3 update_playlist.py --dropbox --epg-out out/epg.xml.gz --site-out out
+          # personal playlists, messages and the dashboard (worker/); the run signs in with GitHub OIDC
+          SERVER_URL: https://tv.israel-plus.workers.dev
+        run: python3 update_playlist.py --dropbox --epg-out out/epg.xml.gz --site-out out --status-out status.json
 
       # Publish at fixed addresses (the branch is replaced on every run, so it never grows):
       #   EPG:          https://raw.githubusercontent.com/<owner>/<repo>/epg/epg.xml.gz
-      #   status page:  https://<owner>.github.io/<repo>/
-      #   messages:     https://<owner>.github.io/<repo>/message.mp4
+      #   messages:     https://<owner>.github.io/<repo>/message.mp4  (for the shared Dropbox link only)
       - name: Publish EPG
         if: ${{ !cancelled() && hashFiles('out/epg.xml.gz') != '' }}
         env:
@@ -60,17 +61,17 @@ jobs:
           git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" epg
 
       - uses: actions/upload-pages-artifact@v3
-        if: ${{ !cancelled() && hashFiles('out/index.html') != '' }}
+        if: ${{ !cancelled() && hashFiles('out/epg.xml.gz') != '' }}
         with:
           path: out
 
-      - name: Publish status page and messages video
+      - name: Publish messages video for the Dropbox playlist
         id: pages
-        if: ${{ !cancelled() && hashFiles('out/index.html') != '' }}
+        if: ${{ !cancelled() && hashFiles('out/epg.xml.gz') != '' }}
         uses: actions/deploy-pages@v4
 
       - name: Alerts for channels that went down
-        if: ${{ !cancelled() && hashFiles('out/status.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('status.json') != '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 alerts.py out/status.json
+        run: python3 alerts.py status.json

@@ -125,7 +125,7 @@ def evaluate(url, target_height=None):
     variants = parse_variants(text)
     if not variants:  # already a media playlist
         sst, ok = media_ok(url)
-        return {"ok": ok, "status": sst, "url": url, "height": 0}
+        return {"ok": ok, "status": sst, "url": url, "height": 0, "kind": "media"}
     if target_height:
         above = sorted((v for v in variants if v["height"] >= target_height),
                        key=lambda v: (v["height"], -v["bw"]))
@@ -143,11 +143,12 @@ def evaluate(url, target_height=None):
                 and not SESSION_RE.search(stable)):
             sst, ok = media_ok(stable)
             if ok:
-                return {"ok": True, "status": 200, "url": stable, "height": v["height"]}
+                return {"ok": True, "status": 200, "url": stable, "height": v["height"],
+                        "kind": "media", "bw": v["bw"]}
         # Otherwise keep the master URL (the player picks the rendition) if it plays.
         sst, ok = media_ok(urllib.parse.urljoin(final, v["uri"]))
         if ok:
-            return {"ok": True, "status": 200, "url": url, "height": v["height"]}
+            return {"ok": True, "status": 200, "url": url, "height": v["height"], "kind": "master"}
     return {"ok": False, "status": st}
 
 
@@ -190,6 +191,7 @@ class Entry:
         self.extras, self.url = extras, url
         self.raw = extinf
         self._orig = (self.title, dict(self.attrs))
+        self.meta = None  # what the server needs to know about the stream (kind, height, bw)
 
     def render(self):
         if (self.title, self.attrs) == self._orig:
@@ -440,7 +442,9 @@ def update(text, cfg, msgs=None, now=None):
     log("Loading iptv-org ...")
     iptv = load_iptv_org(cfg["iptv_org_url"])
 
-    israel_idx = [i for i, e in enumerate(entries) if e.attrs.get("group-title") == group]
+    # the Israeli group, also under a name it had before (renamed groups are taken over)
+    israel_groups = {group, *cfg.get("old_groups", [])}
+    israel_idx = [i for i, e in enumerate(entries) if e.attrs.get("group-title") in israel_groups]
     israel = [entries[i] for i in israel_idx]
     insert_at = israel_idx[0] if israel_idx else 0
 
@@ -482,6 +486,7 @@ def update(text, cfg, msgs=None, now=None):
             if best["url"] != entry.url:
                 log(f"[{ch['key']}] -> {best['url']}")
             entry.url = best["url"]
+            entry.meta = best
             name = f"{ch['name']} {quality_label(best['height'])}".strip()
             entry.attrs["tvg-name"], entry.title = name, name
         elif not entry.url:
@@ -525,7 +530,9 @@ def update(text, cfg, msgs=None, now=None):
         if r["ok"] and r["height"] and r["url"] != e.url:
             log(f"[other] {e.title}: {r['height']}p -> {r['url']}")
             e.url = r["url"]
-        elif not r["ok"]:
+        if r["ok"]:
+            e.meta = r
+        else:
             log(f"[other] {e.title}: not playable (HTTP {r['status']}), left as is")
         tid = e.attrs.get("tvg-id", "")
         src, cid, progs = pick_epg(epg, [tid]) if tid else (None, None, [])
@@ -552,8 +559,9 @@ def update(text, cfg, msgs=None, now=None):
                 if r["ok"]:
                     best = r
                     break
+            meta = None
             if best:
-                url = best["url"]
+                url, meta = best["url"], best
                 log(f"[split] {key}: {best['height']}p {url}")
             elif full.attrs.get("tvg-id") in old_mv:
                 url = old_mv[full.attrs["tvg-id"]].url
@@ -566,6 +574,7 @@ def update(text, cfg, msgs=None, now=None):
                        "tvg-logo": full.attrs.get("tvg-logo", ""), "group-title": mv_group,
                        "tvg-shift": "0"}
             e._orig = None  # always render from attrs
+            e.meta = meta
             mv_entries.append(e)
 
     # Radio group: audio-only stations, checked like the TV channels.
@@ -594,6 +603,7 @@ def update(text, cfg, msgs=None, now=None):
             e.attrs = {"tvg-name": st["name"], "tvg-logo": st.get("logo", ""),
                        "group-title": rd_group, "radio": "true"}
             e._orig = None
+            e.meta = {"kind": "other"}
             rd_entries.append(e)
 
     # Messages channel: first in the list, a still video of the message hosted on the site.
@@ -616,7 +626,7 @@ def update(text, cfg, msgs=None, now=None):
         epg_channels.insert(0, (MESSAGES_ID, mc["name"], mc.get("logo", ""), progs))
         log(f"[messages] {mgroup}: {headline}")
 
-    own_groups = {group, mv_group, rd_group} | {e.attrs["group-title"] for e in msg_entries}
+    own_groups = israel_groups | {mv_group, rd_group} | {e.attrs["group-title"] for e in msg_entries}
     old_msg_groups = {e.attrs.get("group-title") for e in entries if e.attrs.get("tvg-id") == MESSAGES_ID}
     others = [e for e in entries if e.attrs.get("group-title") not in own_groups | old_msg_groups]
     final = msg_entries + others[:insert_at] + ordered + mv_entries + rd_entries + others[insert_at:]
@@ -635,7 +645,63 @@ def update(text, cfg, msgs=None, now=None):
         log(f"[infobar] '{ib[0]}' until {ib[2]}")
     epg_bytes = build_epg(epg_channels, ib) if epg_channels else None
     return {"playlist": out, "hard_fail": hard_fail, "epg": epg_bytes, "status": status,
-            "infobar": ib, "updated": now.isoformat()}
+            "infobar": ib, "updated": now.isoformat(),
+            "entries": [e for e in final if e.attrs.get("tvg-id") != MESSAGES_ID]}
+
+
+# -------------------------------------------------------------- the server
+
+def github_oidc():
+    """A short-lived token that proves to the server this is our GitHub workflow."""
+    url, tok = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL"), os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
+    if not url or not tok:
+        return None
+    st, _, body = http(url + "&audience=israel-plus", headers={"Authorization": f"Bearer {tok}"})
+    return json.loads(body)["value"] if st == 200 else None
+
+
+def server_call(base, path, payload=None):
+    tok = github_oidc()
+    if not tok:
+        return None
+    data = json.dumps(payload).encode("utf-8") if payload is not None else None
+    h = {"Authorization": f"Bearer {tok}"}
+    if data:
+        h["Content-Type"] = "application/json"
+    st, _, body = http(base.rstrip("/") + path, data=data, headers=h, timeout=60)
+    if st != 200:
+        log(f"! server {path}: HTTP {st} {body[:200]!r}")
+        return None
+    return json.loads(body)
+
+
+def classify(url):
+    """master | media | other: how the server should hand this stream to the player."""
+    if not url.startswith("http"):
+        return {"kind": "other"}
+    st, _, body = http(url, limit=16384)
+    if st == 200 and is_playlist(body):
+        if b"#EXT-X-STREAM-INF" in body:
+            return {"kind": "master"}
+        if b"#EXTINF" in body:
+            return {"kind": "media"}
+    return {"kind": "other"}
+
+
+def server_entries(entries):
+    from concurrent.futures import ThreadPoolExecutor
+    todo = [e for e in entries if not e.meta]
+    with ThreadPoolExecutor(16) as pool:
+        for e, meta in zip(todo, pool.map(lambda e: classify(e.url), todo)):
+            e.meta = meta
+    out = []
+    for e in entries:
+        key = f"{e.attrs.get('group-title', '')}|{e.title}|{e.attrs.get('tvg-id', '')}"
+        m = e.meta or {}
+        out.append({"id": hashlib.sha1(key.encode("utf-8")).hexdigest()[:10], "title": e.title,
+                    "attrs": e.attrs, "url": e.url, "kind": m.get("kind", "other"),
+                    "height": m.get("height") or 0, "bw": m.get("bw") or 0})
+    return out
 
 
 # ------------------------------------------------------------------- Dropbox
@@ -689,6 +755,9 @@ def main():
     ap.add_argument("--messages", default=os.path.join(HERE, "messages.json"))
     ap.add_argument("--site-out", help="folder for the status page and the messages video")
     ap.add_argument("--no-video", action="store_true", help="skip the messages video (preview)")
+    ap.add_argument("--status-out", help="write the channel status (JSON) here")
+    ap.add_argument("--server", default=os.environ.get("SERVER_URL"),
+                    help="the Cloudflare server that serves personal playlists")
     args = ap.parse_args()
 
     with open(args.config, encoding="utf-8") as f:
@@ -706,6 +775,10 @@ def main():
     if os.path.exists(args.messages):
         with open(args.messages, encoding="utf-8") as f:
             msgs = json.load(f)
+    synced = server_call(args.server, "/api/sync") if args.server else None
+    if synced:  # the dashboard decides the infobar and the message for everyone
+        msgs = {"channel": synced["channel"], "infobar": synced["infobar"], "group_label": ""}
+        log(f"Server settings: {synced['hash']}")
     res = update(old, cfg, msgs)
     new, hard_fail, epg_bytes = res["playlist"], res["hard_fail"], res["epg"]
 
@@ -716,6 +789,18 @@ def main():
         log(f"EPG written: {args.epg_out} ({len(epg_bytes)//1024} KB)")
     elif not epg_bytes:
         log("! No EPG data from any source - the published EPG is left as it was")
+
+    if args.status_out:  # for alerts.py (kept out of the published site)
+        with open(args.status_out, "w", encoding="utf-8") as f:
+            json.dump({"status": res["status"], "updated": res["updated"]}, f, ensure_ascii=False)
+
+    if args.server:
+        r = server_call(args.server, "/api/ingest", {
+            "entries": server_entries(res["entries"]), "status": res["status"],
+            "epg_url": cfg["epg_public_url"], "messages_channel": cfg.get("messages_channel"),
+            "updated": res["updated"], "built_hash": synced["hash"] if synced else None,
+            "infobar": res["infobar"]})
+        log(f"Server updated: {r}" if r else "! Server not updated")
 
     if args.site_out:
         import site_builder  # needs Pillow (and ffmpeg for the video)
